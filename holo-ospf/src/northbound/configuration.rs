@@ -18,7 +18,7 @@ use holo_utils::ip::{AddressFamily, IpAddrKind, IpNetworkKind};
 use holo_utils::protocol::Protocol;
 use holo_utils::yang::{DataNodeRefExt, DataTreeExt};
 use holo_yang::TryFromYang;
-use yang5::data::DataTree;
+use yang5::data::{Data, DataNodeRef, DataTree};
 
 use crate::area::{self, Area, AreaType};
 use crate::collections::{AreaIndex, InterfaceIndex};
@@ -34,7 +34,7 @@ use crate::northbound::yang_gen::config::{
 use crate::northbound::yang_gen::ospf;
 use crate::packet::iana::PacketType;
 use crate::route::RouteNetFlags;
-use crate::version::Version;
+use crate::version::{Ospfv2, Ospfv3, Version};
 use crate::{gr, ibus, spf, sr, tasks};
 
 #[derive(Debug)]
@@ -1167,6 +1167,31 @@ where
     }
 }
 
+// Ensures all keys of the referenced key-chain are usable by OSPF.
+fn validate_keychain<V>(dnode: &DataNodeRef<'_>) -> Result<(), ValidationError>
+where
+    V: Version,
+{
+    for key in dnode.find_xpath("deref(.)/../key").unwrap() {
+        let key_id = key.get_typed_relative::<u64>("./key-id").unwrap();
+        let algo = key.get_typed_relative::<CryptoAlgo>("./crypto-algorithm").unwrap();
+
+        // Ensure OSPF supports the key's cryptographic algorithm.
+        if !V::auth_algo_supported(algo) {
+            let message = format!("key {key_id} of key-chain '{}' uses an unsupported cryptographic algorithm", dnode.get_string());
+            return Err(ValidationError::new(dnode, message));
+        }
+
+        // Ensure the key ID fits in the packet's key ID field.
+        if key_id > V::MAX_AUTH_KEY_ID {
+            let message = format!("key {key_id} of key-chain '{}' has an ID greater than {}", dnode.get_string(), V::MAX_AUTH_KEY_ID);
+            return Err(ValidationError::new(dnode, message));
+        }
+    }
+
+    Ok(())
+}
+
 // ===== impl Instance =====
 
 impl<V> Provider for Instance<V>
@@ -1450,6 +1475,26 @@ pub fn validate(config: &DataTree<'static>) -> Result<(), ValidationError> {
                 return Err(ValidationError::new(&dnode, message));
             }
         }
+    }
+
+    // Ensure the key-chains used for authentication are usable by OSPF.
+    for dnode in [
+        ospf::areas::area::interfaces::interface::authentication::ospfv2_key_chain::PATH,
+        ospf::areas::area::virtual_links::virtual_link::authentication::ospfv2_key_chain::PATH,
+    ]
+    .into_iter()
+    .flat_map(|path| config.iter_path(path))
+    {
+        validate_keychain::<Ospfv2>(&dnode)?;
+    }
+    for dnode in [
+        ospf::areas::area::interfaces::interface::authentication::ospfv3_key_chain::PATH,
+        ospf::areas::area::virtual_links::virtual_link::authentication::ospfv3_key_chain::PATH,
+    ]
+    .into_iter()
+    .flat_map(|path| config.iter_path(path))
+    {
+        validate_keychain::<Ospfv3>(&dnode)?;
     }
 
     Ok(())

@@ -887,6 +887,8 @@ impl Provider for Master {
     fn validation_fns() -> Vec<ValidateFn> {
         vec![
             validate,
+            #[cfg(feature = "isis")]
+            holo_isis::northbound::configuration::validate,
             #[cfg(feature = "ospf")]
             holo_ospf::northbound::configuration::validate,
             #[cfg(feature = "rip")]

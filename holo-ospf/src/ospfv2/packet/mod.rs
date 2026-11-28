@@ -14,6 +14,7 @@ use std::net::Ipv4Addr;
 use std::sync::atomic;
 
 use holo_utils::bytes::{Bytes, BytesMut, TLS_BUF};
+use holo_utils::crypto::CryptoAlgo;
 use holo_utils::ip::{AddressFamily, Ipv4AddrExt};
 use internet_checksum::Checksum;
 use num_traits::FromPrimitive;
@@ -824,6 +825,21 @@ impl PacketVersion<Self> for Ospfv2 {
     type PacketLsRequest = LsRequest;
     type PacketLsUpdate = LsUpdate;
     type PacketLsAck = LsAck;
+
+    const MAX_AUTH_KEY_ID: u64 = u8::MAX as u64;
+
+    fn auth_algo_supported(algo: CryptoAlgo) -> bool {
+        match algo {
+            // RFC 2328
+            CryptoAlgo::Md5 => true,
+            // RFC 5709
+            CryptoAlgo::HmacSha1
+            | CryptoAlgo::HmacSha256
+            | CryptoAlgo::HmacSha384
+            | CryptoAlgo::HmacSha512 => true,
+            _ => false,
+        }
+    }
 
     fn decode_auth_validate(
         data: &[u8],

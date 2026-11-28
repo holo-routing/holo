@@ -15,6 +15,14 @@ module holo-ietf-isis-deviations {
     prefix holo-isis;
   }
 
+  import ietf-key-chain {
+    prefix key-chain;
+  }
+
+  import holo-key-chain {
+    prefix holo-key-chain;
+  }
+
   import iana-routing-types {
     prefix iana-rt-types;
   }
@@ -294,6 +302,90 @@ module holo-ietf-isis-deviations {
       must '. > ../isis:time-to-learn' {
         error-message
           "The hold-down interval must be longer than time-to-learn.";
+      }
+    }
+  }
+
+  deviation "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/isis:isis/isis:authentication/isis:authentication-type/isis:password/isis:crypto-algorithm" {
+    deviate add {
+      must 'derived-from-or-self(., "key-chain:cleartext")'
+         + ' or derived-from-or-self(., "holo-key-chain:hmac-md5")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-1")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-256")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-384")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-512")' {
+        error-message
+          "Unsupported cryptographic algorithm.";
+      }
+    }
+  }
+
+  deviation "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/isis:isis/isis:authentication/isis:level-1/isis:authentication-type/isis:password/isis:crypto-algorithm" {
+    deviate add {
+      must 'derived-from-or-self(., "key-chain:cleartext")'
+         + ' or derived-from-or-self(., "holo-key-chain:hmac-md5")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-1")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-256")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-384")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-512")' {
+        error-message
+          "Unsupported cryptographic algorithm.";
+      }
+    }
+  }
+
+  deviation "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/isis:isis/isis:authentication/isis:level-2/isis:authentication-type/isis:password/isis:crypto-algorithm" {
+    deviate add {
+      must 'derived-from-or-self(., "key-chain:cleartext")'
+         + ' or derived-from-or-self(., "holo-key-chain:hmac-md5")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-1")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-256")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-384")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-512")' {
+        error-message
+          "Unsupported cryptographic algorithm.";
+      }
+    }
+  }
+
+  deviation "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/isis:isis/isis:interfaces/isis:interface/isis:hello-authentication/isis:authentication-type/isis:password/isis:crypto-algorithm" {
+    deviate add {
+      must 'derived-from-or-self(., "key-chain:cleartext")'
+         + ' or derived-from-or-self(., "holo-key-chain:hmac-md5")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-1")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-256")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-384")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-512")' {
+        error-message
+          "Unsupported cryptographic algorithm.";
+      }
+    }
+  }
+
+  deviation "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/isis:isis/isis:interfaces/isis:interface/isis:hello-authentication/isis:level-1/isis:authentication-type/isis:password/isis:crypto-algorithm" {
+    deviate add {
+      must 'derived-from-or-self(., "key-chain:cleartext")'
+         + ' or derived-from-or-self(., "holo-key-chain:hmac-md5")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-1")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-256")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-384")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-512")' {
+        error-message
+          "Unsupported cryptographic algorithm.";
+      }
+    }
+  }
+
+  deviation "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/isis:isis/isis:interfaces/isis:interface/isis:hello-authentication/isis:level-2/isis:authentication-type/isis:password/isis:crypto-algorithm" {
+    deviate add {
+      must 'derived-from-or-self(., "key-chain:cleartext")'
+         + ' or derived-from-or-self(., "holo-key-chain:hmac-md5")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-1")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-256")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-384")'
+         + ' or derived-from-or-self(., "key-chain:hmac-sha-512")' {
+        error-message
+          "Unsupported cryptographic algorithm.";
       }
     }
   }

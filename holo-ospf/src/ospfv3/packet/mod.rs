@@ -13,7 +13,7 @@ use std::net::Ipv4Addr;
 use std::sync::atomic;
 
 use holo_utils::bytes::{Bytes, BytesMut, TLS_BUF};
-use holo_utils::crypto::CryptoProtocolId;
+use holo_utils::crypto::{CryptoAlgo, CryptoProtocolId};
 use holo_utils::ip::{AddressFamily, Ipv4AddrExt};
 use lls::LlsDataBlock;
 use num_derive::FromPrimitive;
@@ -804,6 +804,19 @@ impl PacketVersion<Self> for Ospfv3 {
     type PacketLsRequest = LsRequest;
     type PacketLsUpdate = LsUpdate;
     type PacketLsAck = LsAck;
+
+    const MAX_AUTH_KEY_ID: u64 = u16::MAX as u64;
+
+    fn auth_algo_supported(algo: CryptoAlgo) -> bool {
+        match algo {
+            // RFC 7166
+            CryptoAlgo::HmacSha1
+            | CryptoAlgo::HmacSha256
+            | CryptoAlgo::HmacSha384
+            | CryptoAlgo::HmacSha512 => true,
+            _ => false,
+        }
+    }
 
     fn decode_auth_validate(
         data: &[u8],

@@ -14,16 +14,18 @@ use std::time::Duration;
 
 use arc_swap::ArcSwap;
 use holo_northbound::configuration::{ConfigOp, InheritableConfig, Provider, YangConfigOps};
-use holo_northbound::error::ApplyError;
+use holo_northbound::error::{ApplyError, ValidationError};
 use holo_utils::bfd;
 use holo_utils::crypto::CryptoAlgo;
 use holo_utils::ip::{AddressFamily, IpNetworkKind};
 use holo_utils::keychain::{Key, Keychains};
 use holo_utils::mac_addr::MacAddr;
 use holo_utils::protocol::Protocol;
+use holo_utils::yang::{DataNodeRefExt, DataTreeExt};
 use holo_yang::TryFromYang;
 use ipnetwork::IpNetwork;
 use prefix_trie::joint::map::JointPrefixMap;
+use yang5::data::{Data, DataNodeRef, DataTree};
 
 use crate::collections::InterfaceIndex;
 use crate::debug::InterfaceInactiveReason;
@@ -37,7 +39,7 @@ use crate::northbound::yang_gen::config::{
     TopologyChange, TopologyEntryChange, TraceOptionsFlagChange, TraceOptionsFlagEntryChange,
 };
 use crate::northbound::yang_gen::isis;
-use crate::packet::auth::AuthMethod;
+use crate::packet::auth::{self, AuthMethod};
 use crate::packet::iana::{AslaSabmFlags, FloodingAlgo, MtId, PduType};
 use crate::packet::{AreaAddr, LevelNumber, LevelType, LevelTypeIterator, SystemId};
 use crate::route::RouteFlags;
@@ -1446,6 +1448,28 @@ fn process_event(instance: &mut Instance, event: Event) {
     }
 }
 
+// Ensures all keys of the referenced key-chain are usable by IS-IS.
+fn validate_keychain(dnode: &DataNodeRef<'_>) -> Result<(), ValidationError> {
+    for key in dnode.find_xpath("deref(.)/../key").unwrap() {
+        let key_id = key.get_typed_relative::<u64>("./key-id").unwrap();
+        let algo = key.get_typed_relative::<CryptoAlgo>("./crypto-algorithm").unwrap();
+
+        // Ensure IS-IS supports the key's cryptographic algorithm.
+        if !auth::algo_supported(algo) {
+            let message = format!("key {key_id} of key-chain '{}' uses an unsupported cryptographic algorithm", dnode.get_string());
+            return Err(ValidationError::new(dnode, message));
+        }
+
+        // Ensure the key ID fits in the 16-bit key ID field of RFC 5310.
+        if auth::algo_has_key_id(algo) && key_id > u16::MAX as u64 {
+            let message = format!("key {key_id} of key-chain '{}' has an ID greater than {}", dnode.get_string(), u16::MAX);
+            return Err(ValidationError::new(dnode, message));
+        }
+    }
+
+    Ok(())
+}
+
 // ===== impl Instance =====
 
 impl Provider for Instance {
@@ -1978,4 +2002,25 @@ impl Default for TraceOptionPacketType {
             rx,
         }
     }
+}
+
+// ===== global functions =====
+
+pub fn validate(config: &DataTree<'static>) -> Result<(), ValidationError> {
+    // Ensure the key-chains used for authentication are usable by IS-IS.
+    for dnode in [
+        isis::authentication::key_chain::PATH,
+        isis::authentication::level_1::key_chain::PATH,
+        isis::authentication::level_2::key_chain::PATH,
+        isis::interfaces::interface::hello_authentication::key_chain::PATH,
+        isis::interfaces::interface::hello_authentication::level_1::key_chain::PATH,
+        isis::interfaces::interface::hello_authentication::level_2::key_chain::PATH,
+    ]
+    .into_iter()
+    .flat_map(|path| config.iter_path(path))
+    {
+        validate_keychain(&dnode)?;
+    }
+
+    Ok(())
 }

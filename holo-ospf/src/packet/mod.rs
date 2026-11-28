@@ -18,6 +18,7 @@ use std::net::Ipv4Addr;
 use bitflags::bitflags;
 use error::DecodeError;
 use holo_utils::bytes::{Bytes, BytesMut};
+use holo_utils::crypto::CryptoAlgo;
 use holo_utils::ip::AddressFamily;
 use holo_yang::ToYang;
 use lls::{LlsData, LlsDbDescData, LlsHelloData};
@@ -65,6 +66,13 @@ pub trait PacketVersion<V: Version> {
     type PacketLsRequest: LsRequestVersion<V>;
     type PacketLsUpdate: LsUpdateVersion<V>;
     type PacketLsAck: LsAckVersion<V>;
+
+    // Largest authentication key ID that packets can carry.
+    const MAX_AUTH_KEY_ID: u64;
+
+    // Checks whether the given cryptographic algorithm can be used to
+    // authenticate packets.
+    fn auth_algo_supported(algo: CryptoAlgo) -> bool;
 
     // Validate packet authentication.
     //

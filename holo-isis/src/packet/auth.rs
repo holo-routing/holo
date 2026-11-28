@@ -62,6 +62,36 @@ fn hmac_digest<H: EagerHash>(segments: &[&[u8]], key: &[u8]) -> Vec<u8> {
 
 // ===== global functions =====
 
+// Checks whether the given cryptographic algorithm can be used to
+// authenticate PDUs.
+pub(crate) fn algo_supported(algo: CryptoAlgo) -> bool {
+    match algo {
+        // ISO 10589
+        CryptoAlgo::ClearText => true,
+        // RFC 5304
+        CryptoAlgo::HmacMd5 => true,
+        // RFC 5310
+        CryptoAlgo::HmacSha1
+        | CryptoAlgo::HmacSha256
+        | CryptoAlgo::HmacSha384
+        | CryptoAlgo::HmacSha512 => true,
+        _ => false,
+    }
+}
+
+// Checks whether PDUs authenticated with the given cryptographic algorithm
+// carry the key ID.
+pub(crate) fn algo_has_key_id(algo: CryptoAlgo) -> bool {
+    // RFC 5310
+    matches!(
+        algo,
+        CryptoAlgo::HmacSha1
+            | CryptoAlgo::HmacSha256
+            | CryptoAlgo::HmacSha384
+            | CryptoAlgo::HmacSha512
+    )
+}
+
 pub(crate) fn message_digest(
     segments: &[&[u8]],
     algo: CryptoAlgo,

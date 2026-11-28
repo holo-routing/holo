@@ -10,9 +10,7 @@ use std::net::IpAddr;
 use derive_new::new;
 use enum_as_inner::EnumAsInner;
 use holo_northbound::NbDaemonSender;
-use holo_northbound::state::{
-    ListIterator, Provider, YangContainer, YangList, YangOps,
-};
+use holo_northbound::state::{ListIterator, Provider, YangContainer, YangList, YangOps};
 use holo_utils::bier::{BfrId, Bsl};
 use holo_utils::ip::JointPrefixMapExt;
 use holo_utils::mpls::Label;
@@ -101,48 +99,19 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::Rib<'a> {
     type ParentListEntry = ();
     type ListEntry = RibAddressFamily;
 
-    fn iter(
-        master: &'a Master,
-        _: &Self::ParentListEntry,
-    ) -> Option<impl ListIterator<'a, Self::ListEntry>> {
-        let iter = [
-            RibAddressFamily::Ipv4,
-            RibAddressFamily::Ipv6,
-            RibAddressFamily::Mpls,
-        ]
-        .into_iter()
-        // Skip routing tables that have no routes.
-        .filter(|af| match af {
-            RibAddressFamily::Ipv4 => {
-                master.rib.ip.ipv4().iter().any(|(_, routes)| {
-                    routes
-                        .iter()
-                        .any(|route| !route.flags.contains(RouteFlags::REMOVED))
-                })
-            }
-            RibAddressFamily::Ipv6 => {
-                master.rib.ip.ipv6().iter().any(|(_, routes)| {
-                    routes
-                        .iter()
-                        .any(|route| !route.flags.contains(RouteFlags::REMOVED))
-                })
-            }
-            RibAddressFamily::Mpls => master
-                .rib
-                .mpls
-                .values()
-                .any(|route| !route.flags.contains(RouteFlags::REMOVED)),
-            RibAddressFamily::Custom(_) => false,
-        })
-        .collect::<Vec<_>>();
+    fn iter(master: &'a Master, _: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
+        let iter = [RibAddressFamily::Ipv4, RibAddressFamily::Ipv6, RibAddressFamily::Mpls]
+            .into_iter()
+            // Skip routing tables that have no routes.
+            .filter(|af| match af {
+                RibAddressFamily::Ipv4 => master.rib.ip.ipv4().iter().any(|(_, routes)| routes.iter().any(|route| !route.flags.contains(RouteFlags::REMOVED))),
+                RibAddressFamily::Ipv6 => master.rib.ip.ipv6().iter().any(|(_, routes)| routes.iter().any(|route| !route.flags.contains(RouteFlags::REMOVED))),
+                RibAddressFamily::Mpls => master.rib.mpls.values().any(|route| !route.flags.contains(RouteFlags::REMOVED)),
+                RibAddressFamily::Custom(_) => false,
+            })
+            .collect::<Vec<_>>();
         // Custom RIBs bound to kernel tables are always shown.
-        let iter = iter.into_iter().chain(
-            master
-                .kernel_ribs
-                .keys()
-                .cloned()
-                .map(RibAddressFamily::Custom),
-        );
+        let iter = iter.into_iter().chain(master.kernel_ribs.keys().cloned().map(RibAddressFamily::Custom));
         Some(iter)
     }
 
@@ -153,7 +122,9 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::Rib<'a> {
             RibAddressFamily::Mpls => Cow::Borrowed("mpls"),
             RibAddressFamily::Custom(name) => Cow::Owned(name.clone()),
         };
-        Self { name }
+        Self {
+            name,
+        }
     }
 }
 
@@ -161,70 +132,43 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::routes::route::Route<'a> {
     type ParentListEntry = RibAddressFamily;
     type ListEntry = (RouteDestination, &'a Route);
 
-    fn iter(
-        master: &'a Master,
-        af: &Self::ParentListEntry,
-    ) -> Option<impl ListIterator<'a, Self::ListEntry>> {
+    fn iter(master: &'a Master, af: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
         let iter: Box<dyn Iterator<Item = Self::ListEntry> + 'a> = match af {
             RibAddressFamily::Ipv4 => {
-                let iter =
-                    master.rib.ip.ipv4().iter().flat_map(|(dest, routes)| {
-                        routes
-                            .iter()
-                            .filter(|route| {
-                                !route.flags.contains(RouteFlags::REMOVED)
-                            })
-                            .map(move |route| {
-                                let dest = RouteDestination::new_ipv4(dest);
-                                (dest, route)
-                            })
-                    });
+                let iter = master.rib.ip.ipv4().iter().flat_map(|(dest, routes)| {
+                    routes.iter().filter(|route| !route.flags.contains(RouteFlags::REMOVED)).map(move |route| {
+                        let dest = RouteDestination::new_ipv4(dest);
+                        (dest, route)
+                    })
+                });
                 Box::new(iter)
             }
             RibAddressFamily::Ipv6 => {
-                let iter =
-                    master.rib.ip.ipv6().iter().flat_map(|(dest, routes)| {
-                        routes
-                            .iter()
-                            .filter(|route| {
-                                !route.flags.contains(RouteFlags::REMOVED)
-                            })
-                            .map(move |route| {
-                                let dest = RouteDestination::new_ipv6(dest);
-                                (dest, route)
-                            })
-                    });
+                let iter = master.rib.ip.ipv6().iter().flat_map(|(dest, routes)| {
+                    routes.iter().filter(|route| !route.flags.contains(RouteFlags::REMOVED)).map(move |route| {
+                        let dest = RouteDestination::new_ipv6(dest);
+                        (dest, route)
+                    })
+                });
                 Box::new(iter)
             }
             RibAddressFamily::Mpls => {
-                let iter = master
-                    .rib
-                    .mpls
-                    .iter()
-                    .filter(|(_, route)| {
-                        !route.flags.contains(RouteFlags::REMOVED)
-                    })
-                    .map(|(dest, route)| {
-                        let dest = RouteDestination::new_label(*dest);
-                        (dest, route)
-                    });
+                let iter = master.rib.mpls.iter().filter(|(_, route)| !route.flags.contains(RouteFlags::REMOVED)).map(|(dest, route)| {
+                    let dest = RouteDestination::new_label(*dest);
+                    (dest, route)
+                });
                 Box::new(iter)
             }
             RibAddressFamily::Custom(name) => {
-                let iter =
-                    master.kernel_ribs.get(name).into_iter().flat_map(|rib| {
-                        rib.routes.iter().map(|(prefix, route)| {
-                            let dest = match prefix {
-                                ipnetwork::IpNetwork::V4(v4) => {
-                                    RouteDestination::new_ipv4(*v4)
-                                }
-                                ipnetwork::IpNetwork::V6(v6) => {
-                                    RouteDestination::new_ipv6(*v6)
-                                }
-                            };
-                            (dest, route)
-                        })
-                    });
+                let iter = master.kernel_ribs.get(name).into_iter().flat_map(|rib| {
+                    rib.routes.iter().map(|(prefix, route)| {
+                        let dest = match prefix {
+                            ipnetwork::IpNetwork::V4(v4) => RouteDestination::new_ipv4(*v4),
+                            ipnetwork::IpNetwork::V6(v6) => RouteDestination::new_ipv6(*v6),
+                        };
+                        (dest, route)
+                    })
+                });
                 Box::new(iter)
             }
         };
@@ -244,37 +188,20 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::routes::route::Route<'a> {
             mpls_local_label: None,
             mpls_destination_prefix: dest.as_label().copied(),
             route_context: None,
-            ospf_metric: matches!(
-                route.protocol,
-                Protocol::OSPFV2 | Protocol::OSPFV3
-            )
-            .then_some(route.metric),
-            ospf_tag: if matches!(
-                route.protocol,
-                Protocol::OSPFV2 | Protocol::OSPFV3
-            ) {
-                route.tag
-            } else {
-                None
-            },
+            ospf_metric: matches!(route.protocol, Protocol::OSPFV2 | Protocol::OSPFV3).then_some(route.metric),
+            ospf_tag: if matches!(route.protocol, Protocol::OSPFV2 | Protocol::OSPFV3) { route.tag } else { None },
             ospf_route_type: route.opaque_attrs.as_ospf().copied(),
-            isis_metric: (route.protocol == Protocol::ISIS)
-                .then_some(route.metric),
+            isis_metric: (route.protocol == Protocol::ISIS).then_some(route.metric),
             isis_tag: None,
             isis_route_type: route.opaque_attrs.as_isis().copied(),
         }
     }
 }
 
-impl<'a> YangContainer<'a, Master>
-    for routing::ribs::rib::routes::route::next_hop::NextHop<'a>
-{
+impl<'a> YangContainer<'a, Master> for routing::ribs::rib::routes::route::next_hop::NextHop<'a> {
     type ParentListEntry = (RouteDestination, &'a Route);
 
-    fn new(
-        master: &'a Master,
-        (_, route): &Self::ParentListEntry,
-    ) -> Option<Self> {
+    fn new(master: &'a Master, (_, route): &Self::ParentListEntry) -> Option<Self> {
         let mut outgoing_interface = None;
         let mut v4ur_next_hop_address = None;
         let mut v6ur_next_hop_address = None;
@@ -288,31 +215,29 @@ impl<'a> YangContainer<'a, Master>
             1 => {
                 let nexthop = route.nexthops.first().unwrap();
                 match nexthop {
-                    Nexthop::Address { ifindex, addr, .. } => {
-                        if let Some(iface) =
-                            master.interfaces.get_by_ifindex(*ifindex)
-                        {
-                            outgoing_interface =
-                                Some(Cow::Borrowed(iface.name.as_str()));
+                    Nexthop::Address {
+                        ifindex,
+                        addr,
+                        ..
+                    } => {
+                        if let Some(iface) = master.interfaces.get_by_ifindex(*ifindex) {
+                            outgoing_interface = Some(Cow::Borrowed(iface.name.as_str()));
                         }
                         match addr {
-                            IpAddr::V4(addr) => {
-                                v4ur_next_hop_address = Some(*addr)
-                            }
-                            IpAddr::V6(addr) => {
-                                v6ur_next_hop_address = Some(*addr)
-                            }
+                            IpAddr::V4(addr) => v4ur_next_hop_address = Some(*addr),
+                            IpAddr::V6(addr) => v6ur_next_hop_address = Some(*addr),
                         }
                     }
-                    Nexthop::Interface { ifindex } => {
-                        if let Some(iface) =
-                            master.interfaces.get_by_ifindex(*ifindex)
-                        {
-                            outgoing_interface =
-                                Some(Cow::Borrowed(&iface.name));
+                    Nexthop::Interface {
+                        ifindex,
+                    } => {
+                        if let Some(iface) = master.interfaces.get_by_ifindex(*ifindex) {
+                            outgoing_interface = Some(Cow::Borrowed(&iface.name));
                         }
                     }
-                    Nexthop::Recursive { addr, .. } => match addr {
+                    Nexthop::Recursive {
+                        addr, ..
+                    } => match addr {
                         IpAddr::V4(addr) => v4ur_next_hop_address = Some(*addr),
                         IpAddr::V6(addr) => v6ur_next_hop_address = Some(*addr),
                     },
@@ -529,15 +454,8 @@ impl<'a> YangList<'a, Master> for routing::birts::birt::Birt {
     type ParentListEntry = ();
     type ListEntry = u8;
 
-    fn iter(
-        master: &'a Master,
-        _: &Self::ParentListEntry,
-    ) -> Option<impl ListIterator<'a, Self::ListEntry>> {
-        let iter = master
-            .birt
-            .entries
-            .keys()
-            .map(|(sd_id, _bfr_id, _bsl)| *sd_id);
+    fn iter(master: &'a Master, _: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
+        let iter = master.birt.entries.keys().map(|(sd_id, _bfr_id, _bsl)| *sd_id);
         Some(iter)
     }
 
@@ -552,46 +470,24 @@ impl<'a> YangList<'a, Master> for routing::birts::birt::bfr_id::BfrId {
     type ParentListEntry = u8;
     type ListEntry = BfrId;
 
-    fn iter(
-        master: &'a Master,
-        &sd_id_arg: &Self::ParentListEntry,
-    ) -> Option<impl ListIterator<'a, Self::ListEntry>> {
-        let iter = master.birt.entries.keys().filter_map(
-            move |(sd_id, bfr_id, _bsl)| {
-                if *sd_id == sd_id_arg {
-                    Some(*bfr_id)
-                } else {
-                    None
-                }
-            },
-        );
+    fn iter(master: &'a Master, &sd_id_arg: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
+        let iter = master.birt.entries.keys().filter_map(move |(sd_id, bfr_id, _bsl)| if *sd_id == sd_id_arg { Some(*bfr_id) } else { None });
         Some(iter)
     }
 
     fn new(_master: &'a Master, bfr_id: &Self::ListEntry) -> Self {
-        Self { bfr_id: *bfr_id }
+        Self {
+            bfr_id: *bfr_id,
+        }
     }
 }
 
-impl<'a> YangList<'a, Master>
-    for routing::birts::birt::bfr_id::birt_entry::BirtEntry
-{
+impl<'a> YangList<'a, Master> for routing::birts::birt::bfr_id::birt_entry::BirtEntry {
     type ParentListEntry = BfrId;
     type ListEntry = (u8, BfrId, Bsl);
 
-    fn iter(
-        master: &'a Master,
-        &bfr_id_arg: &Self::ParentListEntry,
-    ) -> Option<impl ListIterator<'a, Self::ListEntry>> {
-        let iter = master.birt.entries.keys().filter_map(
-            move |(sd_id, bfr_id, bsl)| {
-                if *bfr_id == bfr_id_arg {
-                    Some((*sd_id, *bfr_id, *bsl))
-                } else {
-                    None
-                }
-            },
-        );
+    fn iter(master: &'a Master, &bfr_id_arg: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
+        let iter = master.birt.entries.keys().filter_map(move |(sd_id, bfr_id, bsl)| if *bfr_id == bfr_id_arg { Some((*sd_id, *bfr_id, *bsl)) } else { None });
         Some(iter)
     }
 
@@ -608,35 +504,27 @@ impl<'a> YangList<'a, Master>
     }
 }
 
-impl<'a> YangList<'a, Master>
-    for routing::next_hop_tracking::next_hop::NextHop
-{
+impl<'a> YangList<'a, Master> for routing::next_hop_tracking::next_hop::NextHop {
     type ParentListEntry = ();
     type ListEntry = (&'a IpAddr, &'a NhtEntry);
 
-    fn iter(
-        master: &'a Master,
-        _: &Self::ParentListEntry,
-    ) -> Option<impl ListIterator<'a, Self::ListEntry>> {
+    fn iter(master: &'a Master, _: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
         let mut entries = master.rib.nht.iter().collect::<Vec<_>>();
         entries.sort_by_key(|(addr, _)| *addr);
         Some(entries.into_iter())
     }
 
     fn new(_master: &'a Master, (addr, _): &Self::ListEntry) -> Self {
-        Self { address: **addr }
+        Self {
+            address: **addr,
+        }
     }
 }
 
-impl<'a> YangContainer<'a, Master>
-    for routing::next_hop_tracking::next_hop::resolution::Resolution
-{
+impl<'a> YangContainer<'a, Master> for routing::next_hop_tracking::next_hop::resolution::Resolution {
     type ParentListEntry = (&'a IpAddr, &'a NhtEntry);
 
-    fn new(
-        _master: &'a Master,
-        (_, nhte): &Self::ParentListEntry,
-    ) -> Option<Self> {
+    fn new(_master: &'a Master, (_, nhte): &Self::ParentListEntry) -> Option<Self> {
         let resolution = nhte.resolution.as_ref()?;
         Some(Self {
             prefix: Some(resolution.prefix),
@@ -647,26 +535,19 @@ impl<'a> YangContainer<'a, Master>
     }
 }
 
-impl<'a> YangList<'a, Master>
-    for routing::next_hop_tracking::next_hop::resolution::next_hop::NextHop<'a>
-{
+impl<'a> YangList<'a, Master> for routing::next_hop_tracking::next_hop::resolution::next_hop::NextHop<'a> {
     type ParentListEntry = (&'a IpAddr, &'a NhtEntry);
     type ListEntry = &'a Nexthop;
 
-    fn iter(
-        _master: &'a Master,
-        &(_, nhte): &Self::ParentListEntry,
-    ) -> Option<impl ListIterator<'a, Self::ListEntry>> {
+    fn iter(_master: &'a Master, &(_, nhte): &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
         let resolution = nhte.resolution.as_ref()?;
         // Show recursive nexthops as the nexthops they resolved to.
-        let iter =
-            resolution
-                .nexthops
-                .iter()
-                .flat_map(|nexthop| match nexthop {
-                    Nexthop::Recursive { resolved, .. } => resolved.iter(),
-                    _ => std::slice::from_ref(nexthop).iter(),
-                });
+        let iter = resolution.nexthops.iter().flat_map(|nexthop| match nexthop {
+            Nexthop::Recursive {
+                resolved, ..
+            } => resolved.iter(),
+            _ => std::slice::from_ref(nexthop).iter(),
+        });
         Some(iter)
     }
 
@@ -682,18 +563,21 @@ impl<'a> YangList<'a, Master>
 // ===== helper functions =====
 
 // Returns the name of the outgoing interface and the address of a nexthop.
-fn nexthop_attrs<'a>(
-    master: &'a Master,
-    nexthop: &Nexthop,
-) -> (Option<Cow<'a, str>>, Option<IpAddr>) {
+fn nexthop_attrs<'a>(master: &'a Master, nexthop: &Nexthop) -> (Option<Cow<'a, str>>, Option<IpAddr>) {
     let (ifindex, address) = match nexthop {
-        Nexthop::Address { ifindex, addr, .. } => (Some(*ifindex), Some(*addr)),
-        Nexthop::Interface { ifindex } => (Some(*ifindex), None),
-        Nexthop::Recursive { addr, .. } => (None, Some(*addr)),
+        Nexthop::Address {
+            ifindex,
+            addr,
+            ..
+        } => (Some(*ifindex), Some(*addr)),
+        Nexthop::Interface {
+            ifindex,
+        } => (Some(*ifindex), None),
+        Nexthop::Recursive {
+            addr, ..
+        } => (None, Some(*addr)),
     };
-    let outgoing_interface = ifindex
-        .and_then(|ifindex| master.interfaces.get_by_ifindex(ifindex))
-        .map(|iface| Cow::Borrowed(iface.name.as_str()));
+    let outgoing_interface = ifindex.and_then(|ifindex| master.interfaces.get_by_ifindex(ifindex)).map(|iface| Cow::Borrowed(iface.name.as_str()));
     (outgoing_interface, address)
 }
 
@@ -703,27 +587,14 @@ fn nexthop_attrs<'a>(
 // route left with nothing else to forward through takes the kind of that
 // route, so an empty resolution is shown as the special nexthop of the
 // route's own kind.
-fn resolved_nexthops<'a>(
-    route: &'a Route,
-    resolved: &'a [Nexthop],
-) -> impl ListIterator<'a, ResolvedNexthop<'a>> {
-    let special = if resolved.is_empty() {
-        nexthop_special(route.kind)
-    } else {
-        None
-    };
-    resolved
-        .iter()
-        .map(ResolvedNexthop::Nexthop)
-        .chain(special.map(ResolvedNexthop::Special))
+fn resolved_nexthops<'a>(route: &'a Route, resolved: &'a [Nexthop]) -> impl ListIterator<'a, ResolvedNexthop<'a>> {
+    let special = if resolved.is_empty() { nexthop_special(route.kind) } else { None };
+    resolved.iter().map(ResolvedNexthop::Nexthop).chain(special.map(ResolvedNexthop::Special))
 }
 
 // Returns the name of the outgoing interface, the address and the special
 // nexthop of what a recursive nexthop resolved to.
-fn resolved_nexthop_attrs<'a>(
-    master: &'a Master,
-    nexthop: &ResolvedNexthop<'_>,
-) -> (Option<Cow<'a, str>>, Option<IpAddr>, Option<NexthopSpecial>) {
+fn resolved_nexthop_attrs<'a>(master: &'a Master, nexthop: &ResolvedNexthop<'_>) -> (Option<Cow<'a, str>>, Option<IpAddr>, Option<NexthopSpecial>) {
     match nexthop {
         ResolvedNexthop::Nexthop(nexthop) => {
             let (outgoing_interface, address) = nexthop_attrs(master, nexthop);

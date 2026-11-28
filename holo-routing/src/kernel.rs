@@ -13,9 +13,12 @@
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 
+use holo_utils::ibus::{IbusClientId, IbusMsg, IbusSender};
 use holo_utils::ip::{AddressFamily, IpNetworkKind};
 use holo_utils::protocol::Protocol;
-use holo_utils::southbound::{Nexthop, RouteKind, RouteOpaqueAttrs};
+use holo_utils::southbound::{
+    Nexthop, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
+};
 use ipnetwork::IpNetwork;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -123,7 +126,7 @@ impl KernelRib {
 
 // Builds the route stored in a kernel RIB for an imported route.
 pub(crate) fn kernel_route(add: &KernelRouteAdd) -> Route {
-    let mut route = Route::new(
+    Route::new(
         Protocol::KERNEL,
         None,
         add.kind,
@@ -132,8 +135,21 @@ pub(crate) fn kernel_route(add: &KernelRouteAdd) -> Route {
         None,
         RouteOpaqueAttrs::None,
         add.nexthops.clone().into(),
-    );
-    route
+    )
+}
+
+// Whether a re-imported route differs from the stored one in any
+// field that matters to subscribers. Bookkeeping fields
+// (last_updated, owner, flags) differ on every dump and must not
+// count as a change: a re-dump of an unchanged route is a no-op.
+fn route_changed(old: &Route, new: &Route) -> bool {
+    old.kind != new.kind
+        || old.distance != new.distance
+        || old.metric != new.metric
+        || old.tag != new.tag
+        || old.opaque_attrs != new.opaque_attrs
+        || old.nexthops != new.nexthops
+        || old.owner_nexthops != new.owner_nexthops
 }
 
 // Returns the effective kernel table ID of a route message: the RTA_TABLE
@@ -817,6 +833,20 @@ mod tests {
     }
 }
 
+// Builds the redistribute message for a route stored in a kernel RIB.
+fn kernel_route_msg(prefix: IpNetwork, route: &Route) -> RouteMsg {
+    RouteMsg {
+        protocol: Protocol::KERNEL,
+        kind: route.kind,
+        prefix,
+        distance: route.distance,
+        metric: route.metric,
+        tag: route.tag,
+        opaque_attrs: route.opaque_attrs,
+        nexthops: route.nexthops.to_vec(),
+    }
+}
+
 // ===== RIB configuration mirror =====
 
 // Configuration of a RIB, mirrored from the running configuration.
@@ -842,6 +872,76 @@ pub fn rib_address_family(value: &str) -> Option<AddressFamily> {
     }
 }
 
+// Sends an add (route present) or withdraw (route absent) notification
+// for `rib_name` to every RIB-scoped subscriber of that RIB.
+pub(crate) fn notify_rib_subs(
+    subscriptions: &std::collections::HashMap<
+        IbusClientId,
+        crate::rib::RedistributeSub,
+    >,
+    rib_name: &str,
+    prefix: IpNetwork,
+    route: Option<&Route>,
+) {
+    let af = prefix.address_family();
+    for sub in subscriptions.values() {
+        // Allocation-free membership test: the set stores owned
+        // rib names, so compare by deref instead of building a
+        // String per subscriber per route event.
+        let holds = sub.protocols.iter().any(|(sub_af, proto, rib)| {
+            *sub_af == af
+                && *proto == Protocol::KERNEL
+                && rib.as_deref() == Some(rib_name)
+        });
+        if !holds {
+            continue;
+        }
+        let msg = match route {
+            Some(route) => {
+                IbusMsg::RouteRedistributeAdd(kernel_route_msg(prefix, route))
+            }
+            None => IbusMsg::RouteRedistributeDel(RouteKeyMsg {
+                protocol: Protocol::KERNEL,
+                prefix,
+            }),
+        };
+        let _ = sub.tx.send(msg);
+    }
+}
+
+// Dumps every route of a kernel-table RIB, filtered by address family.
+pub(crate) fn dump_rib_routes(
+    rib: &KernelRib,
+    af: Option<AddressFamily>,
+    tx: &IbusSender,
+) {
+    for (prefix, route) in rib.routes.iter() {
+        if af.is_none_or(|af| af == prefix.address_family()) {
+            let msg =
+                IbusMsg::RouteRedistributeAdd(kernel_route_msg(*prefix, route));
+            let _ = tx.send(msg);
+        }
+    }
+}
+
+// Withdraws every route of a kernel-table RIB, filtered by address
+// family.
+pub(crate) fn withdraw_rib_routes(
+    rib: &KernelRib,
+    af: Option<AddressFamily>,
+    tx: &IbusSender,
+) {
+    for prefix in rib.routes.keys() {
+        if af.is_none_or(|af| af == prefix.address_family()) {
+            let msg = IbusMsg::RouteRedistributeDel(RouteKeyMsg {
+                protocol: Protocol::KERNEL,
+                prefix: *prefix,
+            });
+            let _ = tx.send(msg);
+        }
+    }
+}
+
 // ===== impl Master =====
 
 impl Master {
@@ -855,12 +955,35 @@ impl Master {
                     return;
                 };
                 let route = kernel_route(&add);
-                if let Some(rib) = self.kernel_ribs.get_mut(&rib_name) {
-                    // A route confirmed by an ongoing dump is not stale.
-                    if let Some(pending) = rib.dump_pending.as_mut() {
-                        pending.remove(&add.prefix);
-                    }
-                    rib.routes.insert(add.prefix, route);
+                let changed =
+                    if let Some(rib) = self.kernel_ribs.get_mut(&rib_name) {
+                        // A route confirmed by an ongoing dump is not
+                        // stale.
+                        if let Some(pending) = rib.dump_pending.as_mut() {
+                            pending.remove(&add.prefix);
+                        }
+                        // Only notify when the route is new or its
+                        // meaningful fields changed: a re-dump (e.g.
+                        // after ENOBUFS) re-reports every route, and
+                        // re-notifying unchanged ones makes
+                        // subscribers churn for no reason.
+                        let changed = rib
+                            .routes
+                            .get(&add.prefix)
+                            .is_none_or(|old| route_changed(old, &route));
+                        rib.routes.insert(add.prefix, route);
+                        changed
+                    } else {
+                        false
+                    };
+                if changed {
+                    self.notify_kernel_subs(
+                        &rib_name,
+                        add.prefix,
+                        self.kernel_ribs
+                            .get(&rib_name)
+                            .and_then(|rib| rib.routes.get(&add.prefix)),
+                    );
                 }
             }
             KernelEvent::DumpStart { af, table } => {
@@ -894,6 +1017,7 @@ impl Master {
                     if let Some(rib) = self.kernel_ribs.get_mut(&rib_name) {
                         rib.routes.remove(&prefix);
                     }
+                    self.notify_kernel_subs(&rib_name, prefix, None);
                 }
             }
             KernelEvent::Del(del) => {
@@ -904,7 +1028,53 @@ impl Master {
                 if let Some(rib) = self.kernel_ribs.get_mut(&rib_name) {
                     rib.routes.remove(&del.prefix);
                 }
+                self.notify_kernel_subs(&rib_name, del.prefix, None);
             }
+        }
+    }
+
+    // Sends a route redistribute notification for a kernel-table RIB
+    // route change to every RIB-scoped subscriber of that RIB.
+    fn notify_kernel_subs(
+        &self,
+        rib_name: &str,
+        prefix: IpNetwork,
+        route: Option<&Route>,
+    ) {
+        notify_rib_subs(&self.rib.subscriptions, rib_name, prefix, route);
+    }
+
+    // Dumps the current contents of a kernel-table RIB to a client that
+    // just subscribed to it, filtered by the requested address family.
+    pub(crate) fn dump_kernel_rib(
+        &self,
+        rib_name: &str,
+        af: Option<AddressFamily>,
+        tx: &IbusSender,
+    ) {
+        if let Some(rib) = self.kernel_ribs.get(rib_name) {
+            dump_rib_routes(rib, af, tx);
+        } else {
+            tracing::warn!(
+                rib = rib_name,
+                "RIB-scoped subscription to unknown kernel RIB"
+            );
+        }
+    }
+
+    // Withdraws every route of a kernel-table RIB from a client whose
+    // RIB-scoped subscription just ended.
+    pub(crate) fn withdraw_kernel_rib(
+        &self,
+        rib_name: &str,
+        af: Option<AddressFamily>,
+        client_id: IbusClientId,
+    ) {
+        if let (Some(rib), Some(tx)) = (
+            self.kernel_ribs.get(rib_name),
+            self.rib.subscriptions.get(&client_id),
+        ) {
+            withdraw_rib_routes(rib, af, &tx.tx);
         }
     }
 
@@ -937,5 +1107,175 @@ impl Master {
     // Removes a custom RIB.
     pub(crate) fn remove_kernel_rib(&mut self, name: &str) {
         self.kernel_ribs.remove(name);
+    }
+
+    // Withdraws every route of a kernel-table RIB from every client
+    // holding a RIB-scoped subscription to it. Called when the RIB is
+    // destroyed (rebind or RIB deletion): after that point no client
+    // unsubscribe can sweep it, so the routes would strand in the
+    // subscribers' RIBs forever.
+    pub(crate) fn withdraw_kernel_rib_every(&self, rib_name: &str) {
+        let Some(rib) = self.kernel_ribs.get(rib_name) else {
+            return;
+        };
+        for sub in self.rib.subscriptions.values() {
+            let holds_rib = sub.protocols.iter().any(|(_, proto, rib)| {
+                *proto == Protocol::KERNEL && rib.as_deref() == Some(rib_name)
+            });
+            if holds_rib {
+                withdraw_rib_routes(rib, None, &sub.tx);
+            }
+        }
+    }
+}
+
+// ===== tests: RIB-scoped redistribution =====
+
+#[cfg(test)]
+mod redistribute_tests {
+    use std::collections::HashMap;
+
+    use holo_utils::ibus::IbusMsg;
+    use holo_utils::southbound::RouteKind;
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::rib::RedistributeSub;
+
+    fn v4_route() -> Route {
+        Route::new(
+            Protocol::KERNEL,
+            None,
+            RouteKind::Unicast,
+            0,
+            0,
+            None,
+            RouteOpaqueAttrs::None,
+            Vec::new().into(),
+        )
+    }
+
+    fn rib_with(prefixes: &[&str]) -> KernelRib {
+        let mut rib = KernelRib {
+            address_family: AddressFamily::Ipv4,
+            table_id: 52,
+            routes: Default::default(),
+            dump_pending: None,
+        };
+        for p in prefixes {
+            let prefix: IpNetwork = p.parse().unwrap();
+            rib.routes.insert(prefix, v4_route());
+        }
+        rib
+    }
+
+    fn sub_with(
+        protocols: Vec<(AddressFamily, Protocol, Option<String>)>,
+    ) -> (RedistributeSub, mpsc::UnboundedReceiver<IbusMsg>) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (
+            RedistributeSub {
+                protocols: protocols.into_iter().collect(),
+                tx,
+            },
+            rx,
+        )
+    }
+
+    #[test]
+    fn notify_reaches_only_rib_scoped_subscribers() {
+        let prefix: IpNetwork = "100.64.0.7/32".parse().unwrap();
+        let route = v4_route();
+        let (scoped, mut scoped_rx) = sub_with(vec![(
+            AddressFamily::Ipv4,
+            Protocol::KERNEL,
+            Some("ts".to_string()),
+        )]);
+        let (default_sub, mut default_rx) =
+            sub_with(vec![(AddressFamily::Ipv4, Protocol::KERNEL, None)]);
+        let (other_rib, mut other_rx) = sub_with(vec![(
+            AddressFamily::Ipv4,
+            Protocol::KERNEL,
+            Some("other".to_string()),
+        )]);
+        let mut subs: HashMap<usize, RedistributeSub> = HashMap::new();
+        subs.insert(1, scoped);
+        subs.insert(2, default_sub);
+        subs.insert(3, other_rib);
+
+        notify_rib_subs(&subs, "ts", prefix, Some(&route));
+        assert!(scoped_rx.try_recv().is_ok());
+        assert!(default_rx.try_recv().is_err());
+        assert!(other_rx.try_recv().is_err());
+
+        // Withdrawal reaches the same subscriber set.
+        notify_rib_subs(&subs, "ts", prefix, None);
+        match scoped_rx.try_recv() {
+            Ok(IbusMsg::RouteRedistributeDel(msg)) => {
+                assert_eq!(msg.prefix, prefix)
+            }
+            other => panic!("expected withdraw, got {other:?}"),
+        }
+        assert!(default_rx.try_recv().is_err());
+    }
+
+    fn drain(rx: &mut mpsc::UnboundedReceiver<IbusMsg>) -> Vec<IbusMsg> {
+        let mut out = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            out.push(msg);
+        }
+        out
+    }
+
+    #[test]
+    fn dump_and_withdraw_cover_whole_rib() {
+        let rib = rib_with(&["100.64.0.1/32", "100.64.0.2/32"]);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        dump_rib_routes(&rib, Some(AddressFamily::Ipv4), &tx);
+        assert_eq!(drain(&mut rx).len(), 2);
+
+        // A mismatched address family dumps nothing (RIB is IPv4-only).
+        dump_rib_routes(&rib, Some(AddressFamily::Ipv6), &tx);
+        assert_eq!(drain(&mut rx).len(), 0);
+
+        withdraw_rib_routes(&rib, None, &tx);
+        let msgs = drain(&mut rx);
+        assert_eq!(msgs.len(), 2);
+        assert!(
+            msgs.iter()
+                .all(|m| matches!(m, IbusMsg::RouteRedistributeDel(_)))
+        );
+    }
+
+    #[test]
+    fn kernel_route_msg_preserves_route_fields() {
+        let prefix: IpNetwork = "100.64.0.9/32".parse().unwrap();
+        let route = v4_route();
+        let msg = kernel_route_msg(prefix, &route);
+        assert_eq!(msg.protocol, Protocol::KERNEL);
+        assert_eq!(msg.prefix, prefix);
+    }
+
+    #[test]
+    fn route_changed_ignores_bookkeeping_fields() {
+        let old = v4_route();
+
+        // A re-dump of the same route differs only in bookkeeping:
+        // it must not be reported as a change.
+        let mut same = v4_route();
+        same.last_updated =
+            old.last_updated + chrono::TimeDelta::try_minutes(1).unwrap();
+        assert!(
+            !route_changed(&old, &same),
+            "bookkeeping must not count as a change"
+        );
+
+        let mut changed = v4_route();
+        changed.metric = 3;
+        assert!(route_changed(&old, &changed));
+
+        let mut tagged = v4_route();
+        tagged.tag = Some(7);
+        assert!(route_changed(&old, &tagged));
     }
 }

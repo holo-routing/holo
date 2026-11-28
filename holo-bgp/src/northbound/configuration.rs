@@ -12,11 +12,13 @@ use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use holo_northbound::configuration::{ConfigOp, Provider, YangConfigOps};
-use holo_northbound::error::ApplyError;
+use holo_northbound::error::{ApplyError, ValidationError};
 use holo_utils::bgp::AfiSafi;
 use holo_utils::ip::{AddressFamily, IpAddrKind};
 use holo_utils::policy::ApplyPolicyCfg;
 use holo_utils::protocol::Protocol;
+use holo_utils::yang::{DataNodeRefExt, DataTreeExt};
+use yang5::data::DataTree;
 
 use crate::af::{Ipv4Unicast, Ipv6Unicast};
 use crate::instance::{Instance, InstanceUpView};
@@ -24,8 +26,9 @@ use crate::neighbor::{Neighbor, PeerType, fsm};
 use crate::network;
 use crate::northbound::yang_gen::bgp;
 use crate::northbound::yang_gen::config::{
-    self, ConfigChange, GlobalAfiSafiChange, GlobalAfiSafiEntryChange, GlobalAfiSafiIpv4UnicastRedistributionChange, GlobalAfiSafiIpv6UnicastRedistributionChange, GlobalTraceOptionsFlagChange, GlobalTraceOptionsFlagEntryChange,
-    NeighborAfiSafiChange, NeighborAfiSafiEntryChange, NeighborChange, NeighborEntryChange, NeighborTraceOptionsFlagChange, NeighborTraceOptionsFlagEntryChange,
+    self, ConfigChange, GlobalAfiSafiChange, GlobalAfiSafiEntryChange, GlobalAfiSafiIpv4UnicastRedistributionChange, GlobalAfiSafiIpv4UnicastRedistributionKernelChange, GlobalAfiSafiIpv6UnicastRedistributionChange,
+    GlobalAfiSafiIpv6UnicastRedistributionKernelChange, GlobalTraceOptionsFlagChange, GlobalTraceOptionsFlagEntryChange, NeighborAfiSafiChange, NeighborAfiSafiEntryChange, NeighborChange, NeighborEntryChange,
+    NeighborTraceOptionsFlagChange, NeighborTraceOptionsFlagEntryChange,
 };
 use crate::packet::iana::{CeaseSubcode, ErrorCode};
 use crate::packet::message::{Capability, Message, NotificationMsg};
@@ -43,8 +46,8 @@ pub enum Event {
     NeighborUpdateAuth(IpAddr),
     NeighborUpdateAfiSafi(IpAddr),
     AfiSafiUpdate,
-    RedistributeIbusSub(Protocol, AddressFamily),
-    RedistributeDelete(Protocol, AddressFamily, AfiSafi),
+    RedistributeIbusSub(Protocol, AddressFamily, Option<String>),
+    RedistributeDelete(Protocol, AddressFamily, AfiSafi, Option<String>),
     UpdateTraceOptions,
 }
 
@@ -86,6 +89,8 @@ pub struct InstanceAfiSafiCfg {
     pub send_default_route: bool,
     pub apply_policy: ApplyPolicyCfg,
     pub redistribution: HashMap<Protocol, RedistributionCfg>,
+    // Kernel-table RIBs configured as redistribution sources.
+    pub kernel_ribs: std::collections::BTreeSet<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -493,8 +498,14 @@ fn apply_afi_safi(instance: &mut Instance, afi_safi: AfiSafi, change: GlobalAfiS
                 GlobalAfiSafiEntryChange::Ipv4UnicastRedistribution(keys, change) => {
                     apply_afi_safi_ipv4_redistribution(afi_safi_cfg, keys.r#type, change, event_queue)?;
                 }
+                GlobalAfiSafiEntryChange::Ipv4UnicastRedistributionKernel(keys, change) => {
+                    apply_afi_safi_ipv4_redistribution_kernel(afi_safi_cfg, keys.rib, change, event_queue)?;
+                }
                 GlobalAfiSafiEntryChange::Ipv6UnicastRedistribution(keys, change) => {
                     apply_afi_safi_ipv6_redistribution(afi_safi_cfg, keys.r#type, change, event_queue)?;
+                }
+                GlobalAfiSafiEntryChange::Ipv6UnicastRedistributionKernel(keys, change) => {
+                    apply_afi_safi_ipv6_redistribution_kernel(afi_safi_cfg, keys.rib, change, event_queue)?;
                 }
             }
         }
@@ -507,11 +518,51 @@ fn apply_afi_safi_ipv4_redistribution(afi_safi_cfg: &mut InstanceAfiSafiCfg, pro
     match change {
         GlobalAfiSafiIpv4UnicastRedistributionChange::Create => {
             afi_safi_cfg.redistribution.insert(protocol, Default::default());
-            event_queue.insert(Event::RedistributeIbusSub(protocol, AddressFamily::Ipv4));
+            event_queue.insert(Event::RedistributeIbusSub(protocol, AddressFamily::Ipv4, None));
         }
         GlobalAfiSafiIpv4UnicastRedistributionChange::Delete => {
             afi_safi_cfg.redistribution.remove(&protocol);
-            event_queue.insert(Event::RedistributeDelete(protocol, AddressFamily::Ipv4, AfiSafi::Ipv4Unicast));
+            event_queue.insert(Event::RedistributeDelete(protocol, AddressFamily::Ipv4, AfiSafi::Ipv4Unicast, None));
+        }
+    }
+
+    Ok(())
+}
+
+// Applies a redistribution-kernel entry: a RIB-scoped kernel-table
+// redistribution source. These entries live in their own `kernel_ribs`
+// set, deliberately separate from the `redistribution` map: a plain
+// `redistribute kernel` entry and RIB-scoped ones must not overwrite or
+// orphan each other's gate key (the rx gate consults both).
+fn apply_afi_safi_ipv4_redistribution_kernel(afi_safi_cfg: &mut InstanceAfiSafiCfg, rib: String, change: GlobalAfiSafiIpv4UnicastRedistributionKernelChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
+    match change {
+        GlobalAfiSafiIpv4UnicastRedistributionKernelChange::Create => {
+            if afi_safi_cfg.kernel_ribs.insert(rib.clone()) {
+                event_queue.insert(Event::RedistributeIbusSub(Protocol::KERNEL, AddressFamily::Ipv4, Some(rib)));
+            }
+        }
+        GlobalAfiSafiIpv4UnicastRedistributionKernelChange::Delete => {
+            if afi_safi_cfg.kernel_ribs.remove(&rib) {
+                event_queue.insert(Event::RedistributeDelete(Protocol::KERNEL, AddressFamily::Ipv4, AfiSafi::Ipv4Unicast, Some(rib)));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+// IPv6 counterpart of apply_afi_safi_ipv4_redistribution_kernel.
+fn apply_afi_safi_ipv6_redistribution_kernel(afi_safi_cfg: &mut InstanceAfiSafiCfg, rib: String, change: GlobalAfiSafiIpv6UnicastRedistributionKernelChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
+    match change {
+        GlobalAfiSafiIpv6UnicastRedistributionKernelChange::Create => {
+            if afi_safi_cfg.kernel_ribs.insert(rib.clone()) {
+                event_queue.insert(Event::RedistributeIbusSub(Protocol::KERNEL, AddressFamily::Ipv6, Some(rib)));
+            }
+        }
+        GlobalAfiSafiIpv6UnicastRedistributionKernelChange::Delete => {
+            if afi_safi_cfg.kernel_ribs.remove(&rib) {
+                event_queue.insert(Event::RedistributeDelete(Protocol::KERNEL, AddressFamily::Ipv6, AfiSafi::Ipv6Unicast, Some(rib)));
+            }
         }
     }
 
@@ -522,11 +573,11 @@ fn apply_afi_safi_ipv6_redistribution(afi_safi_cfg: &mut InstanceAfiSafiCfg, pro
     match change {
         GlobalAfiSafiIpv6UnicastRedistributionChange::Create => {
             afi_safi_cfg.redistribution.insert(protocol, Default::default());
-            event_queue.insert(Event::RedistributeIbusSub(protocol, AddressFamily::Ipv6));
+            event_queue.insert(Event::RedistributeIbusSub(protocol, AddressFamily::Ipv6, None));
         }
         GlobalAfiSafiIpv6UnicastRedistributionChange::Delete => {
             afi_safi_cfg.redistribution.remove(&protocol);
-            event_queue.insert(Event::RedistributeDelete(protocol, AddressFamily::Ipv6, AfiSafi::Ipv6Unicast));
+            event_queue.insert(Event::RedistributeDelete(protocol, AddressFamily::Ipv6, AfiSafi::Ipv6Unicast, None));
         }
     }
 
@@ -934,13 +985,24 @@ fn process_event(instance: &mut Instance, event: Event) {
                 afi_safi_update(nbr, &mut instance);
             }
         }
-        Event::RedistributeIbusSub(protocol, af) => {
-            instance.tx.ibus.route_redistribute_sub(protocol, Some(af));
+        Event::RedistributeIbusSub(protocol, af, rib) => {
+            instance.tx.ibus.route_redistribute_rib_sub(protocol, Some(af), rib);
         }
-        Event::RedistributeDelete(protocol, af, afi_safi) => {
-            instance.tx.ibus.route_redistribute_unsub(protocol, Some(af));
+        Event::RedistributeDelete(protocol, af, afi_safi, rib) => {
+            instance.tx.ibus.route_redistribute_rib_unsub(protocol, Some(af), rib.clone());
 
-            if let Some((mut instance, _)) = instance.as_up() {
+            // RIB-scoped subscriptions are swept by the routing master on
+            // unsubscribe: no local withdrawal. The master must therefore
+            // sweep unconditionally for rib-scoped deletes — the protocol
+            // may have already dropped the RIB from its current config
+            // (REPLACE ordering), so its live-subscription check alone
+            // would skip the withdrawal. The master honors this: the
+            // unsubscribe sweep runs before the subscription entry is
+            // pruned, and RIB destruction sweeps all rib-scoped
+            // subscribers (holo-routing ibus.rs / reconcile_kernel_binding).
+            if rib.is_none()
+                && let Some((mut instance, _)) = instance.as_up()
+            {
                 match afi_safi {
                     AfiSafi::Ipv4Unicast => {
                         redistribute_delete::<Ipv4Unicast>(&mut instance, protocol);
@@ -1048,6 +1110,34 @@ where
 
     // Schedule the BGP Decision Process.
     instance.state.schedule_decision_process(instance.tx);
+}
+
+pub fn validate(config: &DataTree<'static>) -> Result<(), ValidationError> {
+    // A plain `redistribute kernel` entry and RIB-scoped
+    // `redistribution-kernel` entries are mutually exclusive per
+    // AFI/SAFI: route notifications carry no RIB identity, so deleting
+    // one mode could only over-flush the other's routes.
+    for dnode in config.iter_path(bgp::global::afi_safis::afi_safi::PATH) {
+        let has_plain_kernel = [
+            &bgp::global::afi_safis::afi_safi::ipv4_unicast::redistribution::r#type::PATH,
+            &bgp::global::afi_safis::afi_safi::ipv6_unicast::redistribution::r#type::PATH,
+        ]
+        .into_iter()
+        .flat_map(|path| dnode.iter_path(*path))
+        .any(|dnode| dnode.get_string() == "holo-routing:kernel");
+        let has_rib_scoped = [
+            &bgp::global::afi_safis::afi_safi::ipv4_unicast::redistribution_kernel::PATH,
+            &bgp::global::afi_safis::afi_safi::ipv6_unicast::redistribution_kernel::PATH,
+        ]
+        .into_iter()
+        .any(|path| dnode.iter_path(*path).next().is_some());
+        if has_plain_kernel && has_rib_scoped {
+            let message = "redistribute kernel and redistribution-kernel are mutually exclusive";
+            return Err(ValidationError::new(&dnode, message));
+        }
+    }
+
+    Ok(())
 }
 
 // ===== impl Instance =====
@@ -1163,6 +1253,7 @@ impl Default for InstanceAfiSafiCfg {
             send_default_route: false,
             apply_policy: Default::default(),
             redistribution: Default::default(),
+            kernel_ribs: Default::default(),
         }
     }
 }

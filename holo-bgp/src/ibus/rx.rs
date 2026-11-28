@@ -175,19 +175,30 @@ fn process_nht_update_af<A>(
     }
 }
 
+// True when routes of `protocol` pass the redistribution gate for this
+// address family. Kernel-sourced routes additionally pass while any
+// kernel-table RIB is configured as a direct source: the notifications
+// carry no RIB identity, so a non-empty `kernel_ribs` set is the gate
+// (kept separate from the `redistribution` map so plain and RIB-scoped
+// kernel entries never overwrite or orphan each other).
+fn redistribution_enabled<A: AddressFamily>(
+    instance: &InstanceUpView<'_>,
+    protocol: Protocol,
+) -> bool {
+    let Some(afi_safi) = instance.config.afi_safi.get(&A::AFI_SAFI) else {
+        return false;
+    };
+    afi_safi.redistribution.contains_key(&protocol)
+        || (protocol == Protocol::KERNEL && !afi_safi.kernel_ribs.is_empty())
+}
+
 fn process_route_add_af<A>(instance: &mut InstanceUpView<'_>, msg: RouteMsg)
 where
     A: AddressFamily,
 {
     // Check if redistribution is enabled for this address family and route
     // protocol.
-    if instance
-        .config
-        .afi_safi
-        .get(&A::AFI_SAFI)
-        .and_then(|afi_safi| afi_safi.redistribution.get(&msg.protocol))
-        .is_none()
-    {
+    if !redistribution_enabled::<A>(instance, msg.protocol) {
         return;
     }
 
@@ -228,25 +239,25 @@ fn process_route_del_af<A>(
 ) where
     A: AddressFamily,
 {
-    // Check if redistribution is enabled for this address family and route
-    // protocol.
-    if instance
-        .config
-        .afi_safi
-        .get(&A::AFI_SAFI)
-        .and_then(|afi_safi| afi_safi.redistribution.get(&protocol))
-        .is_none()
-    {
-        return;
-    }
-
     // Get prefix RIB entry.
     let rib = &mut instance.state.rib;
     let table = A::table(&mut rib.tables);
     let dest = table.prefixes.entry(prefix).or_default();
 
-    // Remove redistributed route.
-    dest.redistribute = None;
+    // Remove redistributed route, but only when the slot is actually held
+    // by the withdrawing protocol: a KERNEL withdrawal must not clear a
+    // STATIC route (and vice versa). Deliberately no redistribution-config
+    // gate here: withdrawals from the routing master arrive while (or
+    // after) the configuration that created the subscription is being
+    // removed (REPLACE ordering), and the route must still leave the
+    // Loc-RIB.
+    match &dest.redistribute {
+        Some(redistribute) if matches!(redistribute.origin, RouteOrigin::Protocol(source) if source == protocol) =>
+        {
+            dest.redistribute = None;
+        }
+        _ => return,
+    }
 
     // Enqueue prefix and schedule the BGP Decision Process.
     table.queued_prefixes.insert(prefix);

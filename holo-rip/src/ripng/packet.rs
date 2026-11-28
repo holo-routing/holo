@@ -294,6 +294,7 @@ impl Rte {
         }
         let prefix = Ipv6Network::new(addr, plen)
             .map_err(|_| DecodeError::InvalidRtePrefix(addr))?;
+        let prefix = prefix.apply_mask();
         let metric = Metric::new(metric)
             .map_err(|_| DecodeError::InvalidRteMetric(metric))?;
 

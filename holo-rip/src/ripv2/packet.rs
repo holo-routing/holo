@@ -11,6 +11,7 @@ use derive_new::new;
 use enum_as_inner::EnumAsInner;
 use holo_utils::bytes::{Bytes, BytesMut, TLS_BUF, TryGetError};
 use holo_utils::crypto::CryptoAlgo;
+use holo_utils::ip::Ipv4NetworkExt;
 use ipnetwork::Ipv4Network;
 use md5::{Digest, Md5};
 use num_traits::FromPrimitive;
@@ -529,6 +530,7 @@ impl RteIpv4 {
         }
         let prefix = Ipv4Network::with_netmask(addr, mask)
             .map_err(|_| DecodeError::InvalidRtePrefix(addr, mask))?;
+        let prefix = prefix.apply_mask();
 
         // Validate nexthop.
         let nexthop = if nexthop.is_unspecified() {

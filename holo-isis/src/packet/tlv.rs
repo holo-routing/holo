@@ -1765,6 +1765,8 @@ impl LegacyIpv4ReachTlv {
             let Ok(prefix) = Ipv4Network::with_netmask(addr, mask) else {
                 continue;
             };
+            // Normalize prefix.
+            let prefix = prefix.apply_mask();
 
             let entry = LegacyIpv4Reach {
                 up_down,
@@ -2015,6 +2017,8 @@ impl Ipv4ReachTlv {
             let Ok(prefix) = Ipv4Network::new(prefix, plen) else {
                 continue;
             };
+            // Normalize prefix.
+            let prefix = prefix.apply_mask();
 
             list.push(Ipv4Reach {
                 metric,
@@ -2346,6 +2350,8 @@ impl Ipv6ReachTlv {
             let Ok(prefix) = Ipv6Network::new(prefix, plen) else {
                 continue;
             };
+            // Normalize prefix.
+            let prefix = prefix.apply_mask();
 
             list.push(Ipv6Reach {
                 metric,

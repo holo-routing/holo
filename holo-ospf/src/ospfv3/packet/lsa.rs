@@ -11,7 +11,9 @@ use bitflags::bitflags;
 use derive_new::new;
 use enum_as_inner::EnumAsInner;
 use holo_utils::bytes::{Bytes, BytesMut};
-use holo_utils::ip::{AddressFamily, IpAddrExt, Ipv4AddrExt, Ipv6AddrExt};
+use holo_utils::ip::{
+    AddressFamily, IpAddrExt, IpNetworkExt, Ipv4AddrExt, Ipv6AddrExt,
+};
 use holo_utils::mpls::Label;
 use holo_utils::sr::Sid;
 use ipnetwork::IpNetwork;
@@ -3054,7 +3056,9 @@ fn decode_prefix(
             Ipv6Addr::from(prefix_bytes).into()
         }
     };
-    IpNetwork::new(prefix, plen).map_err(|_| DecodeError::InvalidIpPrefix)
+    IpNetwork::new(prefix, plen)
+        .map(|prefix| prefix.apply_mask())
+        .map_err(|_| DecodeError::InvalidIpPrefix)
 }
 
 fn encode_prefix(prefix: &IpNetwork, buf: &mut BytesMut) {

@@ -10,6 +10,7 @@ use std::net::Ipv4Addr;
 use derive_new::new;
 use enum_as_inner::EnumAsInner;
 use holo_utils::bytes::{Bytes, BytesMut};
+use holo_utils::ip::Ipv4NetworkExt;
 use holo_utils::mpls::Label;
 use holo_utils::sr::Sid;
 use ipnetwork::Ipv4Network;
@@ -678,6 +679,7 @@ impl ExtPrefixTlv {
         let addr = buf.try_get_ipv4()?;
         let prefix = Ipv4Network::new(addr, prefixlen)
             .map_err(|_| DecodeError::InvalidIpPrefix)?;
+        let prefix = prefix.apply_mask();
         let mut tlv = ExtPrefixTlv::new(route_type, af, flags, prefix);
 
         // Parse Sub-TLVs.

@@ -60,10 +60,15 @@ pub(crate) fn prefix_sid_update<V>(
 
     // Update SR output labels.
     for nexthop in route.nexthops.values_mut() {
+        // Skip nexthops without a neighbor (directly attached networks).
+        let Some(nbr_router_id) = nexthop.nbr_router_id else {
+            continue;
+        };
+
         match prefix_sid_output_label(
             area,
             instance,
-            nexthop.nbr_router_id.unwrap(),
+            nbr_router_id,
             prefix_sid,
             last_hop,
             lsa_entries,

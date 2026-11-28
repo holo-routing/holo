@@ -825,7 +825,7 @@ fn lsa_orig_intra_area_prefix(
 
     // Router's attached stub links and looped-back interfaces.
     let mut prefixes = vec![];
-    for (iface, prefix) in area
+    for (iface, addr) in area
         .interfaces
         .iter(&arenas.interfaces)
         // Skip interfaces in the "Down" state.
@@ -856,7 +856,7 @@ fn lsa_orig_intra_area_prefix(
                 .system
                 .addr_list
                 .keys()
-                .map(move |addr| (iface, addr.apply_mask()))
+                .map(move |addr| (iface, *addr))
         })
         // Filter by address family.
         .filter(|(_, addr)| addr.address_family() == instance.state.af)
@@ -884,7 +884,7 @@ fn lsa_orig_intra_area_prefix(
                 prefix_options.insert(PrefixOptions::N);
             }
             let plen = instance.state.af.max_prefixlen();
-            let prefix = IpNetwork::new(prefix.ip(), plen).unwrap();
+            let prefix = IpNetwork::new(addr.ip(), plen).unwrap();
             LsaIntraAreaPrefixEntry::new(prefix_options, prefix, 0)
         } else {
             // Otherwise, the list of global prefixes configured in RTX for the
@@ -894,10 +894,11 @@ fn lsa_orig_intra_area_prefix(
             // output cost.
             LsaIntraAreaPrefixEntry::new(
                 PrefixOptions::empty(),
-                prefix,
+                addr.apply_mask(),
                 iface.config.cost,
             )
         };
+        let prefix = entry.value;
 
         // Add Prefix-SID Sub-TLV.
         if instance.config.sr_enabled

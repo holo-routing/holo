@@ -90,6 +90,11 @@ impl VertexLsaVersion<Ospfv2> for VertexLsa {
         Some((lsa.hdr.adv_rtr, lsa.hdr.options, lsa.body().flags))
     }
 
+    fn forwards_transit(&self) -> bool {
+        // OSPFv2 has no equivalent of the OSPFv3 R-bit.
+        true
+    }
+
     fn origin(&self) -> LsaKey<LsaType> {
         match self {
             VertexLsa::Network(lsa) => lsa.hdr.key(),

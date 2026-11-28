@@ -248,6 +248,9 @@ where
     fn router(&self)
     -> Option<(Ipv4Addr, V::PacketOptions, V::LsaRouterFlags)>;
 
+    // Return whether transit traffic can be forwarded through this vertex.
+    fn forwards_transit(&self) -> bool;
+
     // Return the Link State Origin of this vertex.
     fn origin(&self) -> LsaKey<V::LsaType>;
 }
@@ -698,6 +701,15 @@ fn run_area<V>(
         let vertex_id = vertex.id;
         spt.insert(vertex_id, vertex);
         let vertex = spt.get(&vertex_id).unwrap();
+
+        // RFC 5340 Erratum 2078: a router other than the root that doesn't
+        // forward transit traffic (OSPFv3 R-bit clear) stays on the SPT, so
+        // its own prefixes remain reachable, but its links are ignored. It
+        // also gets no routing table entry, so that it isn't used as an ABR
+        // or ASBR either.
+        if vertex_id != root_vid && !vertex.lsa.forwards_transit() {
+            continue;
+        }
 
         if let Some((router_id, options, flags)) = vertex.lsa.router() {
             // Add "router" routing table entry.

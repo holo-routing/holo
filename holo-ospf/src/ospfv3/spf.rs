@@ -96,6 +96,11 @@ impl VertexLsaVersion<Ospfv3> for VertexLsa {
         Some((lsa.first.hdr.adv_rtr, lsa_body.options, lsa_body.flags))
     }
 
+    fn forwards_transit(&self) -> bool {
+        self.as_router()
+            .is_none_or(|lsa| lsa.first.body().options.contains(Options::R))
+    }
+
     fn origin(&self) -> LsaKey<LsaType> {
         match self {
             VertexLsa::Network(lsa) => lsa.hdr.key(),
@@ -173,12 +178,10 @@ impl VertexLsaRouter {
             .filter(|lsa| !lsa.hdr.is_maxage())
             .filter_map(VertexLsaRouterFragment::new)
             .filter(|fragment| {
-                // Ensure the R and V6 bits are set (except for AFs
-                // other than IPv6 unicast).
-                let options = fragment.body().options;
-                options.contains(Options::R)
-                    && (af != AddressFamily::Ipv6
-                        || options.contains(Options::V6))
+                // Ensure the V6 bit is set (except for AFs other than IPv6
+                // unicast).
+                af != AddressFamily::Ipv6
+                    || fragment.body().options.contains(Options::V6)
             });
 
         let first = fragments.next()?;

@@ -1,0 +1,35 @@
+{
+  "ietf-routing:routing": {
+    "@": {
+      "yang:operation": "none"
+    },
+    "control-plane-protocols": {
+      "control-plane-protocol": [
+        {
+          "type": "ietf-ospf:ospfv3",
+          "name": "test",
+          "ietf-ospf:ospf": {
+            "areas": {
+              "area": [
+                {
+                  "area-id": "0.0.0.0",
+                  "virtual-links": {
+                    "virtual-link": [
+                      {
+                        "@": {
+                          "yang:operation": "create"
+                        },
+                        "transit-area-id": "0.0.0.1",
+                        "router-id": "5.5.5.5"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

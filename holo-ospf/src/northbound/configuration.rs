@@ -67,6 +67,7 @@ pub enum Event {
     SrEnableChange(bool),
     RerunSpf,
     UpdateVirtualLinks,
+    VirtualLinkAddDel(Ipv4Addr),
     UpdateSummaries,
     ReinstallRoutes,
     BierEnableChange(bool),
@@ -552,11 +553,13 @@ where
             iface.config.if_type = InterfaceType::VirtualLink;
 
             event_queue.insert(Event::UpdateVirtualLinks);
+            event_queue.insert(Event::VirtualLinkAddDel(transit_area_id));
             event_queue.insert(Event::InterfaceUpdateTraceOptions(iface_idx));
         }
         AreaVirtualLinkChange::Delete => {
             let (iface_idx, _) = area.interfaces.get_mut_by_name(&mut instance.arenas.interfaces, &ifname).ok_or(ApplyError::EntryNotFound)?;
             event_queue.insert(Event::InterfaceDelete(area_idx, iface_idx));
+            event_queue.insert(Event::VirtualLinkAddDel(transit_area_id));
         }
         AreaVirtualLinkChange::Entry(change) => {
             let (iface_idx, iface) = area.interfaces.get_mut_by_name(&mut instance.arenas.interfaces, &ifname).ok_or(ApplyError::EntryNotFound)?;
@@ -1135,6 +1138,13 @@ where
         Event::UpdateVirtualLinks => {
             if let Some((instance, arenas)) = instance.as_up() {
                 area::update_virtual_links(&instance, &mut arenas.areas, &mut arenas.interfaces, &arenas.lsa_entries);
+            }
+        }
+        Event::VirtualLinkAddDel(transit_area_id) => {
+            if let Some((instance, _)) = instance.as_up() {
+                instance.tx.protocol_input.lsa_orig_event(LsaOriginateEvent::VirtualLinkAddDel {
+                    transit_area_id,
+                });
             }
         }
         Event::UpdateSummaries => {

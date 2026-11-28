@@ -1,0 +1,1 @@
+{"ietf-ospf:if-state-change":{"routing-protocol-name":"test","address-family":"ipv6","virtual-link":{"transit-area-id":"0.0.0.1","neighbor-router-id":"5.5.5.5"},"state":"point-to-point"}}

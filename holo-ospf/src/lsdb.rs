@@ -112,6 +112,9 @@ pub enum LsaOriginateEvent {
         iface_id: InterfaceId,
     },
     VirtualLinkChange,
+    VirtualLinkAddDel {
+        transit_area_id: Ipv4Addr,
+    },
     LinkLsaRcvd {
         area_id: AreaId,
         iface_id: InterfaceId,

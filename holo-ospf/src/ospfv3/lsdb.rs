@@ -249,6 +249,16 @@ impl LsdbVersion<Self> for Ospfv3 {
                     lsa_orig_router(backbone, instance, arenas);
                 }
             }
+            LsaOriginateEvent::VirtualLinkAddDel { transit_area_id } => {
+                // (Re)originate Intra-area-prefix-LSA(s) in the transit area,
+                // since they carry the global address used as the virtual
+                // link's neighbor address by the other endpoint.
+                if let Some((_, transit_area)) =
+                    arenas.areas.get_by_area_id(transit_area_id)
+                {
+                    lsa_orig_intra_area_prefix(transit_area, instance, arenas);
+                }
+            }
             LsaOriginateEvent::LinkLsaRcvd { area_id, iface_id } => {
                 let (_, area) = arenas.areas.get_by_id(area_id)?;
                 let (_, iface) =

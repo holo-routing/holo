@@ -673,7 +673,7 @@ impl Rib {
 // ===== impl Route =====
 
 impl Route {
-    fn new(
+    pub(crate) fn new(
         protocol: Protocol,
         owner: Option<IbusClientId>,
         kind: RouteKind,

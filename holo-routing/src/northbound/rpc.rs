@@ -17,7 +17,10 @@ use crate::northbound::yang_gen::control_plane_protocol;
 impl Provider for Master {
     const YANG_OPS: YangOps<Self> = yang_gen::ops::YANG_OPS_RPC;
 
-    fn relay_rpc(&self, rpc: &DataNodeRef<'_>) -> Result<Option<Vec<NbDaemonSender>>, RpcError> {
+    fn relay_rpc(
+        &self,
+        rpc: &DataNodeRef<'_>,
+    ) -> Result<Option<Vec<NbDaemonSender>>, RpcError> {
         let (protocol, name) = find_instance(rpc)?;
 
         let mut child_tasks = vec![];
@@ -46,23 +49,33 @@ impl Provider for Master {
 // Using top-level RPCs in the IETF IGP modules was a mistake, since there's no
 // easy way to identify the protocol type and name. YANG actions would greatly
 // simplify this.
-fn find_instance(rpc: &DataNodeRef<'_>) -> Result<(Protocol, Option<String>), RpcError> {
+fn find_instance(
+    rpc: &DataNodeRef<'_>,
+) -> Result<(Protocol, Option<String>), RpcError> {
     let (protocol, name) = match rpc.schema().module().name() {
         "ietf-bgp" => {
             let protocol = Protocol::BGP;
-            let name = rpc.get_string_relative(control_plane_protocol::name::PATH.as_ref());
+            let name = rpc.get_string_relative(
+                control_plane_protocol::name::PATH.as_ref(),
+            );
             (protocol, name)
         }
         "ietf-isis" => {
             let protocol = Protocol::ISIS;
-            let name = rpc.get_string_relative("./routing-protocol-instance-name");
+            let name =
+                rpc.get_string_relative("./routing-protocol-instance-name");
             (protocol, name)
         }
         "ietf-mpls-ldp" => {
             let protocol = Protocol::LDP;
             let name = match rpc.path().as_ref() {
-                "/ietf-mpls-ldp:mpls-ldp-clear-peer" | "/ietf-mpls-ldp:mpls-ldp-clear-peer-statistics" => rpc.get_string_relative("./protocol-name"),
-                "/ietf-mpls-ldp:mpls-ldp-clear-hello-adjacency" => rpc.get_string_relative("./hello-adjacency/protocol-name"),
+                "/ietf-mpls-ldp:mpls-ldp-clear-peer"
+                | "/ietf-mpls-ldp:mpls-ldp-clear-peer-statistics" => {
+                    rpc.get_string_relative("./protocol-name")
+                }
+                "/ietf-mpls-ldp:mpls-ldp-clear-hello-adjacency" => {
+                    rpc.get_string_relative("./hello-adjacency/protocol-name")
+                }
                 _ => None,
             };
             (protocol, name)
@@ -79,7 +92,10 @@ fn find_instance(rpc: &DataNodeRef<'_>) -> Result<(Protocol, Option<String>), Rp
             let name = rpc.get_string_relative("./rip-instance");
             (protocol, name)
         }
-        _ => return Err(RpcError::new(RpcErrorTag::OperationFailed).with_message("unknown protocol")),
+        _ => {
+            return Err(RpcError::new(RpcErrorTag::OperationFailed)
+                .with_message("unknown protocol"));
+        }
     };
 
     Ok((protocol, name))

@@ -24,6 +24,7 @@ use ipnetwork::IpNetwork;
 use tokio::sync::mpsc;
 use yang5::data::DataTree;
 
+use crate::kernel::{KernelCmd, RibConfig, is_default_rib, rib_address_family};
 use crate::northbound::REGEX_PROTOCOLS;
 use crate::northbound::yang_gen::config::{
     self, BierBiftBirtBitstringlengthBfrNbrChange, BierBiftBirtBitstringlengthBfrNbrEntryChange, BierBiftBirtBitstringlengthChange, BierBiftBirtBitstringlengthEntryChange, BierBiftChange, BierBiftEntryChange, BierSubDomainChange,
@@ -131,11 +132,9 @@ fn apply_master(master: &mut Master, change: ConfigChange, event_queue: &mut BTr
         ConfigChange::ControlPlaneProtocol(keys, change) => {
             apply_control_plane_protocol(master, keys.r#type, keys.name, change, event_queue)?;
         }
-        ConfigChange::Rib(_keys, change) => match change {
-            RibChange::Create | RibChange::Delete | RibChange::Entry(RibEntryChange::AddressFamily(..) | RibEntryChange::Description(..)) => {
-                // Nothing to do.
-            }
-        },
+        ConfigChange::Rib(keys, change) => {
+            apply_rib(master, &keys.name, change)?;
+        }
         ConfigChange::BierSubDomain(keys, change) => {
             apply_bier_sub_domain(master, keys.sub_domain_id, keys.address_family, change, event_queue)?;
         }
@@ -158,15 +157,89 @@ fn apply_master(master: &mut Master, change: ConfigChange, event_queue: &mut BTr
     Ok(())
 }
 
+// Applies a change to a RIB entry: kernel table bindings.
+fn apply_rib(master: &mut Master, name: &str, change: RibChange) -> Result<(), ApplyError> {
+    tracing::debug!(rib = name, ?change, "apply_rib");
+    match change {
+        RibChange::Create => {
+            master.rib_config.entry(name.to_string()).or_default();
+        }
+        RibChange::Delete => {
+            master.rib_config.remove(name);
+            reconcile_kernel_binding(master, name);
+        }
+        RibChange::Entry(entry_change) => match entry_change {
+            RibEntryChange::AddressFamily(value) => {
+                // The leaf may be deleted (value None): clear the
+                // stored family so reconciliation can stop a watch
+                // that is no longer fully configured.
+                let af = rib_address_family(&value);
+                master.rib_config.entry(name.to_string()).or_default().address_family = af;
+                reconcile_kernel_binding(master, name);
+            }
+            RibEntryChange::Description(_) => (),
+            RibEntryChange::KernelTableId(table) => {
+                apply_rib_kernel_table(master, name, table)?;
+            }
+        },
+    }
+    Ok(())
+}
+
+// Binds a non-default RIB to a kernel routing table, or unbinds it.
+// Constraints are enforced by validate_ribs.
+fn apply_rib_kernel_table(master: &mut Master, name: &str, table: Option<u32>) -> Result<(), ApplyError> {
+    if let Some(config) = master.rib_config.get_mut(name) {
+        config.kernel_table_id = table;
+    } else if table.is_some() {
+        master.rib_config.entry(name.to_string()).or_default().kernel_table_id = table;
+    }
+    reconcile_kernel_binding(master, name);
+    Ok(())
+}
+
+// Reconciles a RIB's kernel-table watch with its configuration after
+// any change: starts a complete binding, restarts it when the address
+// family or table changed, and stops it when the binding became
+// incomplete or the RIB was deleted. Every rib change funnels through
+// here, so all event orders converge to the configured state.
+fn reconcile_kernel_binding(master: &mut Master, name: &str) {
+    let desired = master.rib_config.get(name).and_then(|config| Some((config.address_family?, config.kernel_table_id?)));
+    let current = master.kernel_ribs.get(name).map(|rib| (rib.address_family, rib.table_id));
+    let Some((unwatch, watch)) = watch_transition(desired, current) else {
+        return;
+    };
+    if let Some((af, table)) = unwatch {
+        let _ = master.kernel_tx.send(KernelCmd::Unwatch { af, table });
+        master.remove_kernel_rib(name);
+    }
+    if let Some((af, table)) = watch {
+        master.set_kernel_rib(name, af, table);
+        tracing::debug!(
+            rib = name,
+            %af,
+            table,
+            "watching kernel routing table"
+        );
+        let _ = master.kernel_tx.send(KernelCmd::Watch { af, table });
+    }
+}
+
+// A complete (address family, kernel table) binding.
+type KernelBinding = (AddressFamily, u32);
+
+// Pure transition decision: returns (unwatch, watch) when the watched
+// binding must change, or None when it already matches the config.
+fn watch_transition(desired: Option<KernelBinding>, current: Option<KernelBinding>) -> Option<(Option<KernelBinding>, Option<KernelBinding>)> {
+    (desired != current).then_some((current, desired))
+}
+
 fn apply_control_plane_protocol(master: &mut Master, protocol: Protocol, name: String, change: ControlPlaneProtocolChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
     match change {
         // Handled during the Prepare phase.
         ControlPlaneProtocolChange::Create => (),
         ControlPlaneProtocolChange::Delete => {
-            event_queue.insert(Event::InstanceStop {
-                protocol,
-                name,
-            });
+            event_queue.insert(Event::InstanceStop { protocol, name });
         }
         ControlPlaneProtocolChange::Entry(change) => match change {
             ControlPlaneProtocolEntryChange::Description(_description) => {
@@ -457,10 +530,7 @@ fn apply_bier_encapsulation(
 fn apply_bier_bift(master: &mut Master, bfr_id: BfrId, change: BierBiftChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
     match change {
         BierBiftChange::Create => {
-            let bift_cfg = BierBiftCfg {
-                bfr_id,
-                birt: Default::default(),
-            };
+            let bift_cfg = BierBiftCfg { bfr_id, birt: Default::default() };
             master.bier_config.bift_cfg.insert(bfr_id, bift_cfg);
             event_queue.insert(Event::BierCfgUpdate);
             event_queue.insert(Event::BierCfgBiftUpdate(bfr_id));
@@ -482,10 +552,7 @@ fn apply_bier_bift(master: &mut Master, bfr_id: BfrId, change: BierBiftChange, e
 fn apply_bier_birt(bift_cfg: &mut BierBiftCfg, bsl: Bsl, change: BierBiftBirtBitstringlengthChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
     match change {
         BierBiftBirtBitstringlengthChange::Create => {
-            let bift = BierBift {
-                bsl,
-                nbr: Default::default(),
-            };
+            let bift = BierBift { bsl, nbr: Default::default() };
             bift_cfg.birt.insert(bsl, bift);
             event_queue.insert(Event::BierCfgUpdate);
             // FIXME: Create custom event?
@@ -628,16 +695,10 @@ fn apply_srlb(master: &mut Master, range: LabelRange, change: SegmentRoutingSrMp
 
 fn process_event(master: &mut Master, event: Event) {
     match event {
-        Event::InstanceStart {
-            protocol,
-            name,
-        } => {
+        Event::InstanceStart { protocol, name } => {
             instance_start(master, protocol, name);
         }
-        Event::InstanceStop {
-            protocol,
-            name,
-        } => {
+        Event::InstanceStop { protocol, name } => {
             instance_stop(master, protocol, name);
         }
         Event::StaticRouteUpdate(prefix) => {
@@ -646,10 +707,7 @@ fn process_event(master: &mut Master, event: Event) {
         }
         Event::StaticRouteDelete(prefix) => {
             // Prepare message.
-            let msg = RouteKeyMsg {
-                protocol: Protocol::STATIC,
-                prefix,
-            };
+            let msg = RouteKeyMsg { protocol: Protocol::STATIC, prefix };
 
             // Send message.
             master.ibus_tx.route_ip_del(msg);
@@ -801,10 +859,7 @@ fn instance_stop(master: &mut Master, protocol: Protocol, name: String) {
         Protocol::STATIC => {
             // Remove all static routes and stop tracking their nexthops.
             while let Some((prefix, _)) = master.static_routes.pop_first() {
-                let msg = RouteKeyMsg {
-                    protocol: Protocol::STATIC,
-                    prefix,
-                };
+                let msg = RouteKeyMsg { protocol: Protocol::STATIC, prefix };
                 master.ibus_tx.route_ip_del(msg);
             }
             while let Some(addr) = master.static_nht.pop_first() {
@@ -841,14 +896,8 @@ fn static_nexthop_get(master: &Master, nexthop: &StaticRouteNexthop) -> Option<N
     }
     let ifindex = iface.ifindex;
     let nexthop = match nexthop.addr {
-        Some(addr) => Nexthop::Address {
-            ifindex,
-            addr,
-            labels: Default::default(),
-        },
-        None => Nexthop::Interface {
-            ifindex,
-        },
+        Some(addr) => Nexthop::Address { ifindex, addr, labels: Default::default() },
+        None => Nexthop::Interface { ifindex },
     };
     Some(nexthop)
 }
@@ -960,10 +1009,7 @@ pub(crate) fn static_route_update(master: &Master, prefix: IpNetwork, route: &St
 
     // Uninstall the route if none of its nexthops can be used.
     if kind == RouteKind::Unicast && nexthops.is_empty() {
-        let msg = RouteKeyMsg {
-            protocol: Protocol::STATIC,
-            prefix,
-        };
+        let msg = RouteKeyMsg { protocol: Protocol::STATIC, prefix };
         master.ibus_tx.route_ip_del(msg);
         return;
     }
@@ -999,5 +1045,85 @@ pub fn validate(config: &DataTree<'static>) -> Result<(), ValidationError> {
         }
     }
 
+    // Validate RIB kernel table bindings.
+    validate_ribs(config)?;
+
     Ok(())
+}
+
+// Validates RIB kernel table bindings.
+fn validate_ribs(config: &DataTree<'static>) -> Result<(), ValidationError> {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use crate::kernel::table_id_allowed;
+    use crate::northbound::yang_gen::routing::ribs::rib;
+
+    let mut rib_configs: BTreeMap<String, RibConfig> = BTreeMap::new();
+    let mut bound: BTreeSet<(String, u32)> = Default::default();
+
+    for dnode in config.iter_path(rib::PATH) {
+        let Some(name) = dnode.get_string_relative("./name") else {
+            continue;
+        };
+        let af = dnode.get_string_relative("./address-family").as_deref().and_then(rib_address_family);
+        let mut rib_config = RibConfig { address_family: af, kernel_table_id: None };
+        if let Some(table) = dnode.get_typed_path::<u32>(rib::kernel_table_id::PATH) {
+            if is_default_rib(&name) {
+                return Err(ValidationError::new(&dnode, "the default RIB cannot bind to a kernel table"));
+            }
+            if !table_id_allowed(table) {
+                return Err(ValidationError::new(&dnode, "this kernel table cannot be imported"));
+            }
+            let Some(af) = af else {
+                return Err(ValidationError::new(&dnode, "a RIB bound to a kernel table must have an address family"));
+            };
+            if !bound.insert((af.to_string(), table)) {
+                return Err(ValidationError::new(&dnode, "two RIBs of the same address family bind to the same kernel table"));
+            }
+            rib_config.kernel_table_id = Some(table);
+        }
+        rib_configs.insert(name, rib_config);
+    }
+    Ok(())
+}
+
+// ===== tests =====
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binding_reconciliation_covers_all_transitions() {
+        let v4a = (AddressFamily::Ipv4, 52);
+        let v4b = (AddressFamily::Ipv4, 53);
+        let v6a = (AddressFamily::Ipv6, 52);
+        // Unconfigured and unwatched: nothing to do.
+        assert_eq!(watch_transition(None, None), None);
+        // Either half arriving first starts the watch exactly once,
+        // when the second half completes the binding.
+        assert_eq!(watch_transition(Some(v4a), None), Some((None, Some(v4a))));
+        // Already matching: no churn (covers the duplicate-change case).
+        assert_eq!(watch_transition(Some(v4a), Some(v4a)), None);
+        // Table change: stop old, start new.
+        assert_eq!(watch_transition(Some(v4b), Some(v4a)), Some((Some(v4a), Some(v4b))));
+        // Address-family change: stop old, start new.
+        assert_eq!(watch_transition(Some(v6a), Some(v4a)), Some((Some(v4a), Some(v6a))));
+        // Binding removed (leaf delete or RIB delete): stop, no restart.
+        assert_eq!(watch_transition(None, Some(v4a)), Some((Some(v4a), None)));
+    }
+
+    #[test]
+    fn kernel_table_config_order_independence() {
+        // The reconciler reads both halves from the stored config, so
+        // applying kernel-table-id before address-family (or the
+        // reverse) converges once both are present.
+        let desired = |config: &RibConfig| Some((config.address_family?, config.kernel_table_id?));
+        let mut config = RibConfig::default();
+        config.kernel_table_id = Some(52);
+        assert_eq!(desired(&config), None);
+        assert_eq!(watch_transition(desired(&config), None), None);
+        config.address_family = Some(AddressFamily::Ipv6);
+        assert_eq!(watch_transition(desired(&config), None), Some((None, Some((AddressFamily::Ipv6, 52)))));
+    }
 }

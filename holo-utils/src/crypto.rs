@@ -61,7 +61,7 @@ impl CryptoAlgo {
 
     pub fn digest_size(&self) -> u8 {
         match self {
-            CryptoAlgo::ClearText => unreachable!(),
+            CryptoAlgo::ClearText => 0,
             CryptoAlgo::Md5 => 16,
             CryptoAlgo::Sha1 => 20,
             CryptoAlgo::HmacMd5 => 16,

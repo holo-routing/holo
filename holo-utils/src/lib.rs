@@ -9,9 +9,7 @@
     allow(dead_code, unused_variables, unused_imports)
 )]
 
-use std::sync::{Arc, Mutex};
-
-use pickledb::PickleDb;
+use std::sync::Arc;
 
 pub mod auth;
 pub mod bfd;
@@ -20,6 +18,7 @@ pub mod bier;
 pub mod bytes;
 pub mod capabilities;
 pub mod crypto;
+pub mod db;
 pub mod ibus;
 pub mod ip;
 pub mod keychain;
@@ -35,5 +34,5 @@ pub mod sr;
 pub mod task;
 pub mod yang;
 
-pub type Database = Arc<Mutex<PickleDb>>;
-pub type DatabaseError = pickledb::error::Error;
+pub type Database = Arc<redb::Database>;
+pub type DatabaseError = redb::Error;

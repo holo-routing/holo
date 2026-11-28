@@ -5,7 +5,7 @@
 //
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -23,7 +23,6 @@ use holo_utils::yang::{ContextExt, SchemaNodeExt};
 use holo_utils::{Database, ibus};
 use holo_yang as yang;
 use holo_yang::YANG_CTX;
-use pickledb::PickleDb;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -70,8 +69,9 @@ struct NotificationSubscriber {
 #[derive(Debug, new)]
 #[derive(Deserialize, Serialize)]
 pub struct Transaction {
-    // Unique identifier for the transaction.
+    // Unique identifier for the transaction (the key in the rollback log).
     #[new(default)]
+    #[serde(skip)]
     pub id: u32,
 
     // Date and time for when the transaction occurred.
@@ -109,8 +109,11 @@ pub struct Rollback {
 // ===== impl Northbound =====
 
 impl Northbound {
-    pub(crate) async fn init(config: &Config, db: PickleDb) -> Northbound {
-        let db = Arc::new(Mutex::new(db));
+    pub(crate) async fn init(
+        config: &Config,
+        db: redb::Database,
+    ) -> Northbound {
+        let db = Arc::new(db);
 
         // Create global YANG context.
         let mut yang_ctx = yang::new_context();
@@ -325,8 +328,7 @@ impl Northbound {
         if !self.rollback_log.enabled {
             return Err(Error::RollbackLogDisabled);
         }
-        let db = self.db.lock().unwrap();
-        let transactions = db::transaction_get_all(&db);
+        let transactions = db::transaction_get_all(&self.db);
         Ok(capi::client::ListTransactionsResponse { transactions })
     }
 
@@ -338,8 +340,7 @@ impl Northbound {
         if !self.rollback_log.enabled {
             return Err(Error::RollbackLogDisabled);
         }
-        let db = self.db.lock().unwrap();
-        let transaction = db::transaction_get(&db, transaction_id)
+        let transaction = db::transaction_get(&self.db, transaction_id)
             .ok_or(Error::TransactionIdNotFound(transaction_id))?;
         Ok(capi::client::GetTransactionResponse {
             dtree: transaction.configuration,
@@ -486,9 +487,8 @@ impl Northbound {
                 // Record transaction, unless the rollback log is disabled (in
                 // which case the transaction ID remains zero).
                 if self.rollback_log.enabled {
-                    let mut db = self.db.lock().unwrap();
                     db::transaction_record(
-                        &mut db,
+                        &self.db,
                         &mut transaction,
                         self.rollback_log.max_entries,
                     );

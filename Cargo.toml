@@ -66,10 +66,10 @@ netlink-sys = "0.9"
 num-derive = "0.5"
 num-traits = "0.2"
 phf = { version = "0.14", features = ["macros"] }
-pickledb = "0.5"
 prefix-trie = { version = "0.10", default-features = false, features = ["ipnetwork"]  }
 prost = "0.14"
 rand = { version = "0.10", features = ["thread_rng"] }
+redb = "5.0"
 regex = { version = "1.13", default-features = false, features = ["std", "perf"] }
 rtnetlink = "0.23"
 rustc_tools_util = "0.4.2"

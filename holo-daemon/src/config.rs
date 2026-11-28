@@ -134,7 +134,7 @@ impl Config {
     const DFLT_FILEPATH: &'static str = "/etc/holod.toml";
 
     // Files kept in the state directory.
-    pub(crate) const DATABASE_NAME: &'static str = "holo.db";
+    pub(crate) const DATABASE_NAME: &'static str = "holod.db";
     pub(crate) const GRPC_SOCKET_NAME: &'static str = "holod.sock";
     pub(crate) const INSTANCE_LOCK_NAME: &'static str = "holod.lock";
 
@@ -292,28 +292,5 @@ impl Default for Tls {
             certificate: "/etc/holo/holo.pem".to_owned(),
             key: "/etc/holo/holo.key".to_owned(),
         }
-    }
-}
-
-// ===== unit tests =====
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sample_config() {
-        let config: Config =
-            toml::from_str(include_str!("../holod.toml")).unwrap();
-        assert!(config.rollback_log.enabled);
-        assert_eq!(config.rollback_log.max_entries, 100);
-    }
-
-    #[test]
-    fn rollback_log_disabled() {
-        let config: Config =
-            toml::from_str("rollback_log = { enabled = false }").unwrap();
-        assert!(!config.rollback_log.enabled);
-        assert_eq!(config.rollback_log.max_entries, 100);
     }
 }

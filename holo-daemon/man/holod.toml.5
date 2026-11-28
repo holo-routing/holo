@@ -60,11 +60,11 @@ Lock held while
 runs.
 An instance started on a directory already in use exits.
 .TP
-.B holo.db
+.B holod.db
 Database holding the configuration transaction history and the state
 protocols keep across restarts, such as the boot counts OSPF and IS\-IS
 use to protect authenticated packets against replay attacks.
-It is created on first write.
+It is created at startup if it doesn't exist.
 .TP
 .B holod.sock
 gRPC Unix socket, while the gRPC server is enabled.
@@ -205,7 +205,7 @@ The rollback log is the history of committed configurations.
 Each commit adds a transaction holding the complete configuration that
 was committed, along with its date, author and comment.
 Transactions are stored in
-.B holo.db
+.B holod.db
 in the state directory, and can be listed and retrieved through the
 gRPC server.
 .TP
@@ -225,10 +225,6 @@ Each commit that exceeds the limit removes the oldest transaction.
 A rollback log that already holds more transactions is trimmed when
 .B holod
 starts, whether or not the rollback log is enabled.
-.IP
-The database is rewritten in full on every commit, so its size, which
-grows with this limit and with the size of the configuration, adds to
-the time each commit takes.
 .SH NORTHBOUND SERVERS
 The northbound servers are used to configure and monitor
 .BR holod .

@@ -305,12 +305,13 @@ impl Instance {
     fn boot_count_increment(&mut self) -> u64 {
         let mut boot_count = 0;
         if let Some(db) = &self.shared.db {
-            let mut db = db.lock().unwrap();
-
-            let key = format!("{}-{}-boot-count", Protocol::ISIS, self.name);
-            boot_count = db.get::<u64>(&key).unwrap_or(0) + 1;
-            if let Err(error) = db.set(&key, &boot_count) {
-                Error::BootCountNvmUpdate(error).log();
+            match holo_utils::db::boot_count_increment(
+                db,
+                Protocol::ISIS,
+                &self.name,
+            ) {
+                Ok(value) => boot_count = value,
+                Err(error) => Error::BootCountNvmUpdate(error).log(),
             }
         }
         boot_count

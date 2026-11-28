@@ -22,10 +22,11 @@ futures.workspace = true
 itertools.workspace = true
 lexopt.workspace = true
 nix.workspace = true
-pickledb.workspace = true
 prost.workspace = true
+redb.workspace = true
 rustc_tools_util.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "signal"] }
 tonic.workspace = true
 tonic-prost.workspace = true

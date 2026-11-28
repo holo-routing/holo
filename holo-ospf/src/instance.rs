@@ -228,7 +228,8 @@ where
     fn start(&mut self, af: AddressFamily, router_id: Ipv4Addr) {
         Debug::<V>::InstanceStart.log();
 
-        let state = InstanceState::new(af, router_id, self.boot_count_get());
+        let boot_count = self.boot_count_increment();
+        let state = InstanceState::new(af, router_id, boot_count);
 
         // Store instance initial state.
         self.state = Some(state);
@@ -253,9 +254,6 @@ where
                 LsaOriginateEvent::AreaStart { area_id: area.id },
             );
         }
-
-        // Update boot count in non-volatile storage.
-        self.boot_count_update();
     }
 
     fn stop(&mut self, reason: InstanceInactiveReason) {
@@ -344,37 +342,21 @@ where
         self.config.router_id.or(self.system.router_id)
     }
 
-    // Retrieves the boot count of the instance from non-volatile memory.
-    fn boot_count_get(&self) -> u32 {
+    // Increments and stores the boot count for the instance in non-volatile
+    // memory. Returns the updated count.
+    fn boot_count_increment(&mut self) -> u32 {
         let mut boot_count = 0;
-
         if let Some(db) = &self.shared.db {
-            let db = db.lock().unwrap();
-
-            let key = format!("{}-{}-boot-count", V::PROTOCOL, self.name);
-            if let Some(value) = db.get::<u32>(&key) {
-                boot_count = value;
+            match holo_utils::db::boot_count_increment(
+                db,
+                V::PROTOCOL,
+                &self.name,
+            ) {
+                Ok(value) => boot_count = value as u32,
+                Err(error) => Error::<V>::BootCountNvmUpdate(error).log(),
             }
         }
-
         boot_count
-    }
-
-    // Stores the updated boot count of the instance in non-volatile memory.
-    fn boot_count_update(&mut self) {
-        if let Some(db) = &self.shared.db {
-            let mut db = db.lock().unwrap();
-            let mut boot_count = 0;
-
-            let key = format!("{}-{}-boot-count", V::PROTOCOL, self.name);
-            if let Some(value) = db.get::<u32>(&key) {
-                boot_count = value;
-            }
-            boot_count += 1;
-            if let Err(error) = db.set(&key, &boot_count) {
-                Error::<V>::BootCountNvmUpdate(error).log();
-            }
-        }
     }
 
     pub(crate) fn as_up(

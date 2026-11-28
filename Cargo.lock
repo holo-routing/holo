@@ -1182,11 +1182,12 @@ dependencies = [
  "itertools 0.15.0",
  "lexopt",
  "nix 0.31.3",
- "pickledb",
  "prost",
  "prost-types",
+ "redb",
  "rustc_tools_util",
  "serde",
+ "serde_json",
  "tikv-jemallocator",
  "tokio",
  "tokio-stream",
@@ -1595,9 +1596,9 @@ dependencies = [
  "nix 0.31.3",
  "num-derive",
  "num-traits",
- "pickledb",
  "prefix-trie",
  "rand 0.10.3",
+ "redb",
  "regex",
  "reqwest",
  "serde",
@@ -2597,16 +2598,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pickledb"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c53a5ade47760e8cc4986bdc5e72daeffaaaee64cbc374f9cfe0a00c1cd87b1f"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "pin-project"
 version = "1.1.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2956,6 +2947,15 @@ checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
+]
+
+[[package]]
+name = "redb"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11175cc688ba1b9d3cec4fe582fd82cb97e2a82e28ccc8101b7b8030a8003280"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

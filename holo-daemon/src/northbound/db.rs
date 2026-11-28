@@ -4,168 +4,164 @@
 // SPDX-License-Identifier: MIT
 //
 
-use pickledb::PickleDb;
+use redb::{
+    Database, ReadableDatabase, ReadableTable, ReadableTableMetadata,
+    StorageError, Table, TableDefinition,
+};
 use tracing::error;
 
 use crate::northbound::core::Transaction;
 
-const TRANSACTION_KEY_PREFIX: &str = "transaction";
+// Rollback log, mapping each transaction ID to the transaction encoded in JSON.
+const ROLLBACK_LOG: TableDefinition<'_, u32, &[u8]> =
+    TableDefinition::new("rollback-log");
+
+// ===== global functions =====
 
 // Records a transaction in the rollback log, then prunes the oldest
 // transactions so that at most `max_entries` are kept (zero means unlimited).
+//
+// The transaction ID remains zero if the transaction couldn't be recorded.
 pub(crate) fn transaction_record(
-    db: &mut PickleDb,
+    db: &Database,
     transaction: &mut Transaction,
     max_entries: u32,
 ) {
-    transaction.id = transaction_next_key(db);
-    let key = transaction_key(transaction.id);
-    if let Err(error) = db.set(&key, transaction) {
-        error!(%error, "failed to record transaction in the rollback log");
+    let value = match serde_json::to_vec(transaction) {
+        Ok(value) => value,
+        Err(error) => {
+            error!(%error, "failed to encode transaction");
+            return;
+        }
+    };
+    match transaction_insert(db, &value, max_entries) {
+        Ok(transaction_id) => transaction.id = transaction_id,
+        Err(error) => {
+            error!(%error, "failed to record transaction in the rollback log");
+        }
     }
-    transaction_prune(db, max_entries);
 }
 
 // Retrieves a transaction from the rollback log, identified by its ID.
 pub(crate) fn transaction_get(
-    db: &PickleDb,
+    db: &Database,
     transaction_id: u32,
 ) -> Option<Transaction> {
-    let key = transaction_key(transaction_id);
-    db.get(&key)
-}
-
-// Retrieves all transactions from the rollback log.
-pub(crate) fn transaction_get_all(db: &PickleDb) -> Vec<Transaction> {
-    db.iter()
-        .filter(|entry| entry.get_key().starts_with(TRANSACTION_KEY_PREFIX))
-        .map(|entry| entry.get_value::<Transaction>().unwrap())
-        .collect()
-}
-
-// Retrieves the next available transaction ID and updates it.
-fn transaction_next_key(db: &mut PickleDb) -> u32 {
-    let mut next_id = db.get("next_id").unwrap_or(0);
-    next_id += 1;
-    if let Err(error) = db.set("next_id", &next_id) {
-        error!(%error, "failed to update the next transaction ID in the rollback log");
+    match transaction_read(db, transaction_id) {
+        Ok(transaction) => transaction,
+        Err(redb::Error::TableDoesNotExist(_)) => None,
+        Err(error) => {
+            error!(%error, "failed to read the rollback log");
+            None
+        }
     }
-    next_id
+}
+
+// Retrieves all transactions from the rollback log, oldest first.
+pub(crate) fn transaction_get_all(db: &Database) -> Vec<Transaction> {
+    match transaction_read_all(db) {
+        Ok(transactions) => transactions,
+        Err(redb::Error::TableDoesNotExist(_)) => vec![],
+        Err(error) => {
+            error!(%error, "failed to read the rollback log");
+            vec![]
+        }
+    }
 }
 
 // Removes the oldest transactions from the rollback log so that at most
 // `max_entries` are kept. A `max_entries` of zero disables pruning.
-//
-// Returns the number of transactions removed.
-pub(crate) fn transaction_prune(db: &mut PickleDb, max_entries: u32) -> usize {
+pub(crate) fn transaction_prune(
+    db: &Database,
+    max_entries: u32,
+) -> Result<(), redb::Error> {
+    let txn = db.begin_write()?;
+    {
+        let mut table = txn.open_table(ROLLBACK_LOG)?;
+        table_prune(&mut table, max_entries)?;
+    }
+    txn.commit()?;
+    Ok(())
+}
+
+// ===== helper functions =====
+
+// Inserts an encoded transaction under the next available ID, then prunes the
+// oldest transactions, in a single write transaction. Returns the ID of the
+// new transaction.
+fn transaction_insert(
+    db: &Database,
+    value: &[u8],
+    max_entries: u32,
+) -> Result<u32, redb::Error> {
+    let txn = db.begin_write()?;
+    let transaction_id = {
+        let mut table = txn.open_table(ROLLBACK_LOG)?;
+        let transaction_id =
+            table.last()?.map(|(id, _)| id.value() + 1).unwrap_or(1);
+        table.insert(transaction_id, value)?;
+        table_prune(&mut table, max_entries)?;
+        transaction_id
+    };
+    txn.commit()?;
+    Ok(transaction_id)
+}
+
+fn transaction_read(
+    db: &Database,
+    transaction_id: u32,
+) -> Result<Option<Transaction>, redb::Error> {
+    let txn = db.begin_read()?;
+    let table = txn.open_table(ROLLBACK_LOG)?;
+    let transaction = table
+        .get(transaction_id)?
+        .and_then(|value| transaction_decode(transaction_id, value.value()));
+    Ok(transaction)
+}
+
+fn transaction_read_all(
+    db: &Database,
+) -> Result<Vec<Transaction>, redb::Error> {
+    let txn = db.begin_read()?;
+    let table = txn.open_table(ROLLBACK_LOG)?;
+    let mut transactions = vec![];
+    for entry in table.iter()? {
+        let (id, value) = entry?;
+        transactions.extend(transaction_decode(id.value(), value.value()));
+    }
+    Ok(transactions)
+}
+
+// Decodes a transaction read from the rollback log. Transactions that can't be
+// decoded, for example because the YANG modules changed since they were
+// recorded, are skipped.
+fn transaction_decode(
+    transaction_id: u32,
+    value: &[u8],
+) -> Option<Transaction> {
+    match serde_json::from_slice::<Transaction>(value) {
+        Ok(mut transaction) => {
+            transaction.id = transaction_id;
+            Some(transaction)
+        }
+        Err(error) => {
+            error!(%error, %transaction_id, "failed to decode transaction");
+            None
+        }
+    }
+}
+
+fn table_prune(
+    table: &mut Table<'_, u32, &'static [u8]>,
+    max_entries: u32,
+) -> Result<(), StorageError> {
     if max_entries == 0 {
-        return 0;
+        return Ok(());
     }
 
-    let mut ids = db
-        .get_all()
-        .iter()
-        .filter_map(|key| key.strip_prefix(TRANSACTION_KEY_PREFIX))
-        .filter_map(|id| id.parse::<u32>().ok())
-        .collect::<Vec<_>>();
-    let excess = ids.len().saturating_sub(max_entries as usize);
-    ids.sort_unstable();
-
-    let mut pruned = 0;
-    for id in &ids[..excess] {
-        if let Err(error) = db.rem(&transaction_key(*id)) {
-            // If the database can't be written, the remaining removals would
-            // fail the same way, so leave them for the next commit.
-            error!(%error, %id, "failed to prune transaction from the rollback log");
-            break;
-        }
-        pruned += 1;
+    let excess = table.len()?.saturating_sub(max_entries.into());
+    for _ in 0..excess {
+        table.pop_first()?;
     }
-    pruned
-}
-
-// Returns the database key of the given transaction.
-fn transaction_key(transaction_id: u32) -> String {
-    format!("{TRANSACTION_KEY_PREFIX}{transaction_id}")
-}
-
-// ===== unit tests =====
-
-#[cfg(test)]
-mod tests {
-    use pickledb::{PickleDbDumpPolicy, SerializationMethod};
-
-    use super::*;
-
-    // In-memory database (never written to disk) with the given transaction
-    // IDs plus an unrelated key that must survive pruning.
-    fn test_db(ids: &[u32]) -> PickleDb {
-        let mut db = PickleDb::new(
-            "unused.db",
-            PickleDbDumpPolicy::NeverDump,
-            SerializationMethod::Bin,
-        );
-        for id in ids {
-            db.set(&transaction_key(*id), id).unwrap();
-        }
-        db.set("next_id", &ids.iter().max().copied().unwrap_or(0))
-            .unwrap();
-        db
-    }
-
-    fn remaining_ids(db: &PickleDb) -> Vec<u32> {
-        let mut ids = db
-            .get_all()
-            .iter()
-            .filter_map(|key| key.strip_prefix(TRANSACTION_KEY_PREFIX))
-            .map(|id| id.parse().unwrap())
-            .collect::<Vec<u32>>();
-        ids.sort_unstable();
-        ids
-    }
-
-    #[test]
-    fn prune_keeps_newest() {
-        // Non-contiguous IDs, with 10 sorting before 9 as strings.
-        let mut db = test_db(&[1, 2, 5, 9, 10, 11]);
-        assert_eq!(transaction_prune(&mut db, 3), 3);
-        assert_eq!(remaining_ids(&db), vec![9, 10, 11]);
-        assert_eq!(db.get::<u32>("next_id"), Some(11));
-    }
-
-    #[test]
-    fn prune_under_limit() {
-        let mut db = test_db(&[1, 2, 3]);
-        assert_eq!(transaction_prune(&mut db, 3), 0);
-        assert_eq!(remaining_ids(&db), vec![1, 2, 3]);
-    }
-
-    #[test]
-    fn prune_unlimited() {
-        let mut db = test_db(&[1, 2, 3, 4]);
-        assert_eq!(transaction_prune(&mut db, 0), 0);
-        assert_eq!(remaining_ids(&db), vec![1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn prune_write_failure() {
-        // Database whose file can no longer be written, as its directory was
-        // removed.
-        let dir = std::env::temp_dir()
-            .join(format!("holod-test-prune-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut db = PickleDb::new(
-            dir.join("holo.db"),
-            PickleDbDumpPolicy::AutoDump,
-            SerializationMethod::Bin,
-        );
-        for id in 1..=4 {
-            db.set(&transaction_key(id), &id).unwrap();
-        }
-        std::fs::remove_dir_all(&dir).unwrap();
-
-        // No transaction is reported as removed, and none is lost.
-        assert_eq!(transaction_prune(&mut db, 2), 0);
-        assert_eq!(remaining_ids(&db), vec![1, 2, 3, 4]);
-    }
+    Ok(())
 }

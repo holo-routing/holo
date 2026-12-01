@@ -1028,10 +1028,13 @@ fn process_self_originated_lsa(
             if let Some(iface) = area
                 .interfaces
                 .iter(&arenas.interfaces)
-                .find(|iface| {
-                    iface.system.primary_addr.unwrap().ip() == lsa.hdr.lsa_id
-                })
                 .filter(|iface| iface.state.ism_state == ism::State::Dr)
+                .find(|iface| {
+                    iface
+                        .system
+                        .primary_addr
+                        .is_some_and(|addr| addr.ip() == lsa.hdr.lsa_id)
+                })
                 .filter(|_| {
                     // Ensure the Router-ID hasn't changed.
                     lsa.hdr.adv_rtr == instance.state.router_id

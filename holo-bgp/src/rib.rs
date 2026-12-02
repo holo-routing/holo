@@ -1224,7 +1224,7 @@ pub(crate) fn attrs_tx_update<A>(
 ) where
     A: AddressFamily,
 {
-    if let PeerType::External = nbr.peer_type {
+    if nbr.peer_type == PeerType::External {
         // Prepend local AS number.
         attrs.base.as_path.prepend(local_asn);
 

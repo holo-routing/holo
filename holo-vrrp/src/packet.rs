@@ -209,7 +209,7 @@ impl VrrpHdr {
         }
 
         // Generate checksum.
-        if let AddressFamily::Ipv4 = self.version.address_family() {
+        if self.version.address_family() == AddressFamily::Ipv4 {
             let mut check = Checksum::new();
             check.add_bytes(&buf);
             buf[6..8].copy_from_slice(&check.checksum());
@@ -283,7 +283,7 @@ impl VrrpHdr {
         }
 
         // Checksum validation. IPv6's validation is offloaded to the kernel.
-        if let AddressFamily::Ipv4 = af {
+        if af == AddressFamily::Ipv4 {
             let mut check = Checksum::new();
             check.add_bytes(data);
             if check.checksum() != [0, 0] {

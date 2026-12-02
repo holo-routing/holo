@@ -165,12 +165,12 @@ pub(crate) fn process_msg(
                     notify_redistribute_add(sub, prefix, best_route);
                 }
             };
-            if af.is_none() || af == Some(AddressFamily::Ipv4) {
+            if af.is_none_or(|af| af == AddressFamily::Ipv4) {
                 for (prefix, routes) in master.rib.ip.ipv4().iter() {
                     redistribute_prefix(prefix.into(), routes);
                 }
             }
-            if af.is_none() || af == Some(AddressFamily::Ipv6) {
+            if af.is_none_or(|af| af == AddressFamily::Ipv6) {
                 for (prefix, routes) in master.rib.ip.ipv6().iter() {
                     redistribute_prefix(prefix.into(), routes);
                 }

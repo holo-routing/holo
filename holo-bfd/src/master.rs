@@ -107,13 +107,14 @@ impl Master {
     ) -> usize {
         self.sessions
             .iter()
-            .filter(|sess| match path_type {
-                Some(path_type) => sess.key.path_type() == path_type,
-                None => true,
+            .filter(|sess| {
+                path_type
+                    .is_none_or(|path_type| sess.key.path_type() == path_type)
             })
-            .filter(|sess| match local_state {
-                Some(local_state) => sess.state.local_state == local_state,
-                None => true,
+            .filter(|sess| {
+                local_state.is_none_or(|local_state| {
+                    sess.state.local_state == local_state
+                })
             })
             .count()
     }

@@ -363,12 +363,9 @@ where
     }
     #[cfg(not(feature = "deterministic"))]
     {
-        match lse.data.base_time {
-            Some(lsa_base_time) => {
-                lsa_base_time.elapsed().as_secs() < LSA_MIN_ARRIVAL
-            }
-            None => false,
-        }
+        lse.data.base_time.is_some_and(|lsa_base_time| {
+            lsa_base_time.elapsed().as_secs() < LSA_MIN_ARRIVAL
+        })
     }
 }
 
@@ -387,12 +384,9 @@ where
     }
     #[cfg(not(feature = "deterministic"))]
     {
-        match lse.data.base_time {
-            Some(lsa_base_time) => {
-                lsa_base_time.elapsed().as_secs() < LSA_MIN_INTERVAL
-            }
-            None => false,
-        }
+        lse.data.base_time.is_some_and(|lsa_base_time| {
+            lsa_base_time.elapsed().as_secs() < LSA_MIN_INTERVAL
+        })
     }
 }
 
@@ -458,12 +452,9 @@ where
     // cases:
     // * The type of the new LSA is unknown
     // * The new LSA is a self-originated summary
-    let mut content_change = true;
-    if let Some(old_lsa) = &old_lsa
-        && lsa_same_contents(old_lsa, &lsa)
-    {
-        content_change = false;
-    }
+    let content_change = old_lsa
+        .as_ref()
+        .is_none_or(|old_lsa| !lsa_same_contents(old_lsa, &lsa));
     let lsa_type = lsa.hdr.lsa_type();
     let self_orig_summary = lse.flags.contains(LsaEntryFlags::SELF_ORIGINATED)
         && (lsa_type == V::type3_summary(instance.config.extended_lsa)

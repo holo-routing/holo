@@ -156,9 +156,7 @@ impl Interface {
 
     // Returns whether the interface is ready for LDP operation.
     fn is_ready(&self) -> Result<(), InterfaceInactiveReason> {
-        if self.config.ipv4.is_none()
-            || !self.config.ipv4.as_ref().unwrap().enabled
-        {
+        if self.config.ipv4.as_ref().is_none_or(|ipv4| !ipv4.enabled) {
             return Err(InterfaceInactiveReason::AdminDown);
         }
 

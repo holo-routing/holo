@@ -296,11 +296,7 @@ fn update_rib_intra_area<V>(
     for stub in V::intra_area_networks(area, extended_lsa, lsa_entries)
         // Filter prefixes when running partial SPF.
         .filter(|stub| {
-            if let Some(filter) = filter {
-                filter.contains(&stub.prefix)
-            } else {
-                true
-            }
+            filter.is_none_or(|filter| filter.contains(&stub.prefix))
         })
     {
         // Calculate stub metric.
@@ -409,13 +405,7 @@ fn update_rib_inter_area_networks<V>(
         // Filter out LSAs originated by the calculating router itself.
         .filter(|lsa| lsa.adv_rtr != router_id)
         // Filter prefixes when running partial SPF.
-        .filter(|lsa| {
-            if let Some(filter) = filter {
-                filter.contains(&lsa.prefix)
-            } else {
-                true
-            }
-        })
+        .filter(|lsa| filter.is_none_or(|filter| filter.contains(&lsa.prefix)))
     {
         // Look up the routing table entry for BR having Area A as its
         // associated area.
@@ -609,11 +599,7 @@ fn update_rib_inter_area_routers<V>(
             .filter(|lsa| lsa.adv_rtr != router_id)
             // Filter routers when running partial SPF.
             .filter(|lsa| {
-                if let Some(filter) = filter {
-                    filter.contains(&lsa.router_id)
-                } else {
-                    true
-                }
+                filter.is_none_or(|filter| filter.contains(&lsa.router_id))
             })
     {
         // Look up the routing table entry for BR having Area A as its
@@ -695,11 +681,7 @@ fn update_rib_external<V>(
             .filter(|lsa| lsa.adv_rtr != router_id)
             // Filter prefixes when running partial SPF.
             .filter(|lsa| {
-                if let Some(filter) = filter {
-                    filter.contains(&lsa.prefix)
-                } else {
-                    true
-                }
+                filter.is_none_or(|filter| filter.contains(&lsa.prefix))
             })
     {
         // Look up the routing table entries (potentially one per attached area)

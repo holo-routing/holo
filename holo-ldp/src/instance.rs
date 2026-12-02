@@ -232,9 +232,7 @@ impl Instance {
         &self,
         router_id: Option<Ipv4Addr>,
     ) -> Result<(), InstanceInactiveReason> {
-        if self.config.ipv4.is_none()
-            || !self.config.ipv4.as_ref().unwrap().enabled
-        {
+        if self.config.ipv4.as_ref().is_none_or(|ipv4| !ipv4.enabled) {
             return Err(InstanceInactiveReason::AdminDown);
         }
 

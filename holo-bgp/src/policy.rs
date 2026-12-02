@@ -244,10 +244,10 @@ fn process_stmt_condition(
         // "match-prefix-set"
         PolicyCondition::MatchPrefixSet(value) => {
             let af = prefix.address_family();
-            match match_sets.prefixes.get(&(value.clone(), af)) {
-                Some(set) => set.matches(prefix),
-                None => false,
-            }
+            match_sets
+                .prefixes
+                .get(&(value.clone(), af))
+                .is_some_and(|set| set.matches(prefix))
         }
         // "match-neighbor-set"
         PolicyCondition::MatchNeighborSet(value) => {
@@ -256,10 +256,10 @@ fn process_stmt_condition(
                 return true;
             };
 
-            match match_sets.neighbors.get(value) {
-                Some(set) => set.addrs.contains(remote_addr),
-                None => false,
-            }
+            match_sets
+                .neighbors
+                .get(value)
+                .is_some_and(|set| set.addrs.contains(remote_addr))
         }
         // "match-tag-set"
         PolicyCondition::MatchTagSet(value) => {
@@ -289,17 +289,14 @@ fn process_stmt_condition(
 
             match condition {
                 // "local-pref"
-                BgpPolicyCondition::LocalPref { value, op } => {
-                    match attrs.base.local_pref {
-                        Some(local_pref) => op.compare(value, &local_pref),
-                        None => false,
-                    }
-                }
+                BgpPolicyCondition::LocalPref { value, op } => attrs
+                    .base
+                    .local_pref
+                    .is_some_and(|local_pref| op.compare(value, &local_pref)),
                 // "med"
-                BgpPolicyCondition::Med { value, op } => match attrs.base.med {
-                    Some(med) => op.compare(value, &med),
-                    None => false,
-                },
+                BgpPolicyCondition::Med { value, op } => {
+                    attrs.base.med.is_some_and(|med| op.compare(value, &med))
+                }
                 // "origin-eq"
                 BgpPolicyCondition::Origin(origin) => {
                     attrs.base.origin == *origin
@@ -318,10 +315,9 @@ fn process_stmt_condition(
                 }
                 // "community-count"
                 BgpPolicyCondition::CommCount { value, op } => {
-                    match &attrs.comm {
-                        Some(comm) => op.compare(value, &(comm.0.len() as u32)),
-                        None => false,
-                    }
+                    attrs.comm.as_ref().is_some_and(|comm| {
+                        op.compare(value, &(comm.0.len() as u32))
+                    })
                 }
                 // "as-path-length"
                 BgpPolicyCondition::AsPathLen { value, op } => {
@@ -329,41 +325,33 @@ fn process_stmt_condition(
                 }
                 // "match-community-set"
                 BgpPolicyCondition::MatchCommSet { value, match_type } => {
-                    if let Some(comm) = &attrs.comm {
+                    attrs.comm.as_ref().is_some_and(|comm| {
                         let set = match_sets.bgp.comms.get(value).unwrap();
                         match_type.compare(set, &comm.0)
-                    } else {
-                        false
-                    }
+                    })
                 }
                 // "match-ext-community-set"
                 BgpPolicyCondition::MatchExtCommSet { value, match_type } => {
-                    if let Some(ext_comm) = &attrs.ext_comm {
+                    attrs.ext_comm.as_ref().is_some_and(|ext_comm| {
                         let set = match_sets.bgp.ext_comms.get(value).unwrap();
                         match_type.compare(set, &ext_comm.0)
-                    } else {
-                        false
-                    }
+                    })
                 }
                 // "match-ipv6-ext-community-set"
                 BgpPolicyCondition::MatchExtv6CommSet { value, match_type } => {
-                    if let Some(extv6_comm) = &attrs.extv6_comm {
+                    attrs.extv6_comm.as_ref().is_some_and(|extv6_comm| {
                         let set =
                             match_sets.bgp.extv6_comms.get(value).unwrap();
                         match_type.compare(set, &extv6_comm.0)
-                    } else {
-                        false
-                    }
+                    })
                 }
                 // "match-large-community-set"
                 BgpPolicyCondition::MatchLargeCommSet { value, match_type } => {
-                    if let Some(large_comm) = &attrs.large_comm {
+                    attrs.large_comm.as_ref().is_some_and(|large_comm| {
                         let set =
                             match_sets.bgp.large_comms.get(value).unwrap();
                         match_type.compare(set, &large_comm.0)
-                    } else {
-                        false
-                    }
+                    })
                 }
                 // "match-as-path-set"
                 BgpPolicyCondition::MatchAsPathSet { value, match_type } => {

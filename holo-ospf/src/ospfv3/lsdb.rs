@@ -856,9 +856,8 @@ fn lsa_orig_intra_area_prefix(
                             .state
                             .neighbors
                             .get_by_net_id(&arenas.neighbors, net_id)
-                            .filter(|(_, nbr)| nbr.state == nsm::State::Full)
                     })
-                    .is_some())
+                    .is_some_and(|(_, nbr)| nbr.state == nsm::State::Full))
         })
         // Get all interface addresses.
         .flat_map(|iface| {
@@ -1043,10 +1042,9 @@ fn lsa_orig_intra_area_prefix(
                     .neighbors
                     .get_by_router_id(&arenas.neighbors, lsa_hdr.adv_rtr)
                     .filter(|(_, nbr)| nbr.state == nsm::State::Full)
-                    .filter(|(_, nbr)| {
+                    .is_some_and(|(_, nbr)| {
                         lsa_hdr.lsa_id == Ipv4Addr::from(nbr.iface_id.unwrap())
                     })
-                    .is_some()
             })
             // Get all Link-LSA prefixes.
             .flat_map(|(_, link_lsa)| link_lsa.prefixes.iter().cloned())

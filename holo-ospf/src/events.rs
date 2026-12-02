@@ -1410,11 +1410,9 @@ where
         .extract_if(|lse_idx| {
             let lse = &arenas.lsa_entries[*lse_idx];
             !arenas.neighbors.iter().any(|(_, nbr)| {
-                nbr.lists
-                    .ls_rxmt
-                    .get(&lse.data.hdr.key())
-                    .filter(|rxmt_lsa| Arc::ptr_eq(&lse.data, rxmt_lsa))
-                    .is_some()
+                let rxmt_lsa = nbr.lists.ls_rxmt.get(&lse.data.hdr.key());
+                rxmt_lsa
+                    .is_some_and(|rxmt_lsa| Arc::ptr_eq(&lse.data, rxmt_lsa))
             })
         })
         .collect::<Vec<_>>()

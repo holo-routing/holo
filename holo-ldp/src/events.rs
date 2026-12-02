@@ -1067,7 +1067,7 @@ fn process_nbr_msg_label_withdraw(
     // LWd.3: check previously received label mapping.
     if let btree_map::Entry::Occupied(o) = nbr.rcvd_mappings.entry(prefix) {
         let mapping = o.get();
-        if msg.label.is_none() || msg.get_label().unwrap() == mapping.label {
+        if msg.get_label().is_none_or(|label| label == mapping.label) {
             // LWd.4: remove record of previously received label mapping.
             o.remove_entry();
             fec.inner.downstream.remove(&nbr.lsr_id);
@@ -1138,8 +1138,7 @@ fn process_nbr_msg_label_withdraw_wcard(
         let prefix = *fec.inner.prefix;
         if let btree_map::Entry::Occupied(o) = nbr.rcvd_mappings.entry(prefix) {
             let mapping = o.get();
-            if msg.label.is_none() || msg.get_label().unwrap() == mapping.label
-            {
+            if msg.get_label().is_none_or(|label| label == mapping.label) {
                 // LWd.4: remove record of previously received label mapping.
                 o.remove_entry();
                 fec.inner.downstream.remove(&nbr.lsr_id);
@@ -1173,7 +1172,7 @@ fn process_nbr_msg_label_release(
     // LRl.6: check sent map list and remove it if available.
     if let btree_map::Entry::Occupied(o) = nbr.sent_mappings.entry(prefix) {
         let mapping = o.get();
-        if msg.label.is_none() || msg.get_label().unwrap() == mapping.label {
+        if msg.get_label().is_none_or(|label| label == mapping.label) {
             o.remove_entry();
             fec.inner.upstream.remove(&nbr.lsr_id);
         }
@@ -1181,7 +1180,7 @@ fn process_nbr_msg_label_release(
 
     // LRl.3: first check if we have a pending withdraw running.
     if let btree_map::Entry::Occupied(o) = nbr.sent_withdraws.entry(prefix)
-        && (msg.label.is_none() || msg.get_label().unwrap() == *o.get())
+        && msg.get_label().is_none_or(|label| label == *o.get())
     {
         o.remove_entry();
     }
@@ -1215,8 +1214,7 @@ fn process_nbr_msg_label_release_wcard(
         // LRl.6: check sent map list and remove it if available.
         if let btree_map::Entry::Occupied(o) = nbr.sent_mappings.entry(prefix) {
             let mapping = o.get();
-            if msg.label.is_none() || msg.get_label().unwrap() == mapping.label
-            {
+            if msg.get_label().is_none_or(|label| label == mapping.label) {
                 o.remove_entry();
                 fec.inner.upstream.remove(&nbr.lsr_id);
             }
@@ -1224,7 +1222,7 @@ fn process_nbr_msg_label_release_wcard(
 
         // LRl.3: first check if we have a pending withdraw running.
         if let btree_map::Entry::Occupied(o) = nbr.sent_withdraws.entry(prefix)
-            && (msg.label.is_none() || msg.get_label().unwrap() == *o.get())
+            && msg.get_label().is_none_or(|label| label == *o.get())
         {
             o.remove_entry();
         }

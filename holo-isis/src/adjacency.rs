@@ -408,10 +408,7 @@ impl AdjacencyBfd {
     }
 
     pub(crate) fn is_up(&self) -> bool {
-        self.state
-            .as_ref()
-            .map(|state| *state == bfd::State::Up)
-            .unwrap_or(true)
+        self.state.is_none_or(|state| state == bfd::State::Up)
     }
 }
 

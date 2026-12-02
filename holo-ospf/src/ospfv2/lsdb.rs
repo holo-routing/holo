@@ -538,11 +538,8 @@ fn lsa_orig_router(
                                 .state
                                 .neighbors
                                 .get_by_net_id(&arenas.neighbors, net_id)
-                                .filter(|(_, nbr)| {
-                                    nbr.state == nsm::State::Full
-                                })
                         })
-                        .is_some()
+                        .is_some_and(|(_, nbr)| nbr.state == nsm::State::Full)
                 {
                     // Add a Type-2 (transit) link.
                     let link = LsaRouterLink::new(
@@ -943,11 +940,10 @@ fn lsa_orig_ext_link(
                                     .state
                                     .neighbors
                                     .get_by_net_id(&arenas.neighbors, net_id)
-                                    .filter(|(_, nbr)| {
-                                        nbr.state == nsm::State::Full
-                                    })
                             })
-                            .is_some()
+                            .is_some_and(|(_, nbr)| {
+                                nbr.state == nsm::State::Full
+                            })
                     {
                         let adj_sids = iface
                             .state

@@ -390,7 +390,7 @@ where
                     nbr_msg_rxp.send(msg).await?;
                     return Ok(());
                 }
-            };
+            }
 
             // Decode message(s).
             while let Some(msg_size) = Message::get_message_len(&data) {

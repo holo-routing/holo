@@ -679,7 +679,7 @@ impl InstanceUpView<'_> {
                     );
                     self.state.lsp_gen.task = Some(task);
                 }
-            };
+            }
         }
     }
 }

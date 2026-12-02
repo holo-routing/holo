@@ -237,7 +237,7 @@ impl MessageKind for NotifMsg {
             _ => {
                 return Ok(true);
             }
-        };
+        }
 
         Ok(false)
     }

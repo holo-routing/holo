@@ -183,7 +183,7 @@ impl LlsVersion<Self> for Ospfv2 {
         } else {
             // Validate LLS block checksum when authentication is disabled.
             Self::verify_cksum(&buf)?;
-        };
+        }
 
         let mut data = buf.clone();
 

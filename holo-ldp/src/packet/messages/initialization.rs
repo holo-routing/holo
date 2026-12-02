@@ -195,7 +195,7 @@ impl MessageKind for InitMsg {
             _ => {
                 return Ok(true);
             }
-        };
+        }
 
         Ok(false)
     }

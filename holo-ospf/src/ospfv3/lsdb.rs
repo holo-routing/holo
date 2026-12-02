@@ -348,7 +348,7 @@ impl LsdbVersion<Self> for Ospfv3 {
                     }
                 }
             },
-        };
+        }
 
         Ok(())
     }

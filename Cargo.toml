@@ -108,6 +108,7 @@ result_large_err = "allow"
 single_match = "allow"
 too_many_arguments = "allow"
 unnecessary_join = "warn"
+unnecessary_semicolon = "warn"
 
 # Build profile descriptions:
 #

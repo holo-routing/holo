@@ -816,7 +816,7 @@ fn process_pdu_lsp(
                     instance.config.auth.all.method(&instance.shared.keychains);
                 let auth = auth.as_ref().and_then(|auth| auth.get_key_send());
                 lsp.encode(auth);
-            };
+            }
 
             if instance.config.flooding_reduction.algo
                 == FloodingAlgo::ModifiedManet

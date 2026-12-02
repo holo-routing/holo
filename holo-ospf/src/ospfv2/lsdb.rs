@@ -296,7 +296,7 @@ impl LsdbVersion<Self> for Ospfv2 {
                 }
             }
             _ => (),
-        };
+        }
 
         Ok(())
     }
@@ -960,7 +960,7 @@ fn lsa_orig_ext_link(
                             None,
                         );
                         originate_fn(link_tlv);
-                    };
+                    }
                 }
                 InterfaceType::VirtualLink => {
                     // Ignore virtual links.

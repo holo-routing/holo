@@ -52,7 +52,7 @@ impl<'a, V: Version> YangList<'a, Instance<V>> for rip::interfaces::interface::I
     fn iter(instance: &'a Instance<V>, _: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
         if !instance.is_active() {
             return None;
-        };
+        }
         let iter = instance.interfaces.iter();
         Some(iter)
     }

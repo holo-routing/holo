@@ -249,7 +249,7 @@ pub(crate) async fn nbr_read_loop(
                     IoError::TcpRecvError(error).log();
                     continue;
                 }
-            };
+            }
 
             // Decode PDU(s).
             while let Ok(pdu_size) = Pdu::get_pdu_size(&data, &cxt) {

@@ -378,7 +378,7 @@ fn netlink_nexthops<'a>(
             }
             Nexthop::Recursive { resolved, .. } => nl_nexthops
                 .extend(netlink_nexthops(af, resolved.iter(), interfaces)),
-        };
+        }
     }
 
     nl_nexthops

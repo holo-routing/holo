@@ -1191,7 +1191,7 @@ impl MpReachNlri {
         if Safi::from_u8(safi) != Some(Safi::Unicast) {
             // Ignore unsupported SAFI.
             return Err(AttrError::Discard);
-        };
+        }
 
         match afi {
             Afi::Ipv4 => {
@@ -1314,7 +1314,7 @@ impl MpUnreachNlri {
         if Safi::from_u8(safi) != Some(Safi::Unicast) {
             // Ignore unsupported SAFI.
             return Err(AttrError::Discard);
-        };
+        }
 
         // Parse prefixes.
         match afi {

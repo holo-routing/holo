@@ -194,7 +194,7 @@ impl MessageKind for CapabilityMsg {
             _ => {
                 return Ok(true);
             }
-        };
+        }
 
         Ok(false)
     }

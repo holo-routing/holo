@@ -500,7 +500,7 @@ impl Instance {
                     }
                 }
             },
-        };
+        }
     }
 
     pub(crate) fn send_gratuitous_arp(&self) {

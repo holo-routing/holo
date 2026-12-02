@@ -1002,7 +1002,7 @@ where
                 cand.selection.ineligible_reason =
                     Some(RouteIneligibleReason::Unresolvable);
                 continue;
-            };
+            }
         }
 
         // Compare the current route with the best route found so far.

@@ -218,7 +218,7 @@ impl MessageKind for HelloMsg {
             _ => {
                 return Ok(true);
             }
-        };
+        }
 
         Ok(false)
     }

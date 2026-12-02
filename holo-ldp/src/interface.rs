@@ -259,7 +259,7 @@ impl InterfaceSys {
                     }
                 }
             }
-        };
+        }
 
         false
     }

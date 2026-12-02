@@ -346,7 +346,7 @@ impl MessageKind for LabelMsg {
             _ => {
                 return Ok(true);
             }
-        };
+        }
 
         Ok(false)
     }
@@ -533,7 +533,7 @@ impl TypedWildcardFecElem {
                 // Address Family.
                 buf.put_u16(*af as u16);
             }
-        };
+        }
     }
 
     fn decode(

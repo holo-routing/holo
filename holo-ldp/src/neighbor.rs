@@ -809,6 +809,6 @@ impl MessageStatistics {
                 self.label_abort_request += 1;
             }
             _ => (),
-        };
+        }
     }
 }

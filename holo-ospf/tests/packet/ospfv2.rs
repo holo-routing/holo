@@ -65,7 +65,7 @@ fn test_decode_packet(
     if let Some((auth_key, _)) = auth_data {
         auth_method = AuthMethod::ManualKey(auth_key.clone());
         auth = Some(AuthDecodeCtx::new(&auth_method, SRC_ADDR.into()));
-    };
+    }
 
     // Decode the packet.
     let mut buf = Bytes::copy_from_slice(bytes);

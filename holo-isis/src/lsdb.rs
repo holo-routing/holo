@@ -1799,7 +1799,7 @@ pub(crate) fn lsp_purge(
             None,
             instance.shared.hostname.clone(),
         );
-    };
+    }
 
     // Regenerate the LSP data, adding an authentication TLV if necessary.
     let auth = instance.config.auth.all.method(&instance.shared.keychains);

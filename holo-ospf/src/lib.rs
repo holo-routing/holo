@@ -8,7 +8,6 @@
     any(feature = "testing", network_backend = "null"),
     allow(dead_code, unused_variables, unused_imports)
 )]
-#![allow(type_alias_bounds)]
 
 pub mod area;
 pub mod bier;

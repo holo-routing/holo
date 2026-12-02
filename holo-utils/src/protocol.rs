@@ -11,7 +11,6 @@ use holo_yang::{ToYang, TryFromYang};
 use serde::{Deserialize, Serialize};
 
 // The protocols Holo supports.
-#[allow(clippy::upper_case_acronyms)]
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]

@@ -110,7 +110,6 @@ pub struct TlvConfigSeqNo(pub u32);
 pub struct TlvDualStack(pub TransportPref);
 
 // Dual-Stack transport preference.
-#[allow(clippy::upper_case_acronyms)]
 #[derive(Clone, Copy, Debug, Eq, FromPrimitive, PartialEq)]
 #[derive(Deserialize, Serialize)]
 pub enum TransportPref {

@@ -250,7 +250,6 @@ pub static YANG_EMBEDDED_MODULES: Lazy<EmbeddedModules> = Lazy::new(|| {
 //
 // The list includes modules that define YANG identities that can be
 // instantiated.
-#[allow(dead_code)]
 pub mod implemented_modules {
     use super::Lazy;
 

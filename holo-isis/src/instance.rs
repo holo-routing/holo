@@ -269,6 +269,12 @@ impl Instance {
             iface.stop(&mut instance, &mut arenas.adjacencies, reason);
         }
 
+        // Clear the LSDBs, removing all LSP entries.
+        for level in LevelType::All {
+            let lsdb = instance.state.lsdb.get_mut(level);
+            lsdb.clear(&mut arenas.lsp_entries);
+        }
+
         // Clear instance state.
         self.state = None;
     }

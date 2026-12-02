@@ -272,7 +272,7 @@ impl Interfaces {
     // Interfaces are ordered by their names.
     #[expect(unused)]
     pub(crate) fn indexes(&self) -> impl Iterator<Item = InterfaceIndex> + '_ {
-        self.name_tree.values().cloned()
+        self.name_tree.values().copied()
     }
 
     // Get next interface ID.
@@ -465,7 +465,7 @@ impl Adjacencies {
     //
     // Adjacencies are ordered by their sources.
     pub(crate) fn indexes(&self) -> impl Iterator<Item = AdjacencyIndex> + '_ {
-        self.source_tree.values().cloned()
+        self.source_tree.values().copied()
     }
 
     // Get next adjacency ID.
@@ -573,7 +573,7 @@ impl TargetedNbrs {
     pub(crate) fn indexes(
         &self,
     ) -> impl Iterator<Item = TargetedNbrIndex> + '_ {
-        self.addr_tree.values().cloned()
+        self.addr_tree.values().copied()
     }
 }
 
@@ -805,7 +805,7 @@ impl Neighbors {
     //
     // Neighbors are ordered by their LSR-IDs.
     pub(crate) fn indexes(&self) -> impl Iterator<Item = NeighborIndex> + '_ {
-        self.lsr_id_tree.values().cloned()
+        self.lsr_id_tree.values().copied()
     }
 
     // Get next neighbor ID.

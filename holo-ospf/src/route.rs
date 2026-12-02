@@ -700,7 +700,7 @@ fn update_rib_external<V>(
         // preferred.
         let asbr_routes_pruned = asbr_routes
             .iter()
-            .cloned()
+            .copied()
             .filter(|route| {
                 route.path_type == PathType::IntraArea
                     && route.area_id != BACKBONE_AREA_ID

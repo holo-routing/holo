@@ -1319,7 +1319,7 @@ fn vertex_networks<'a>(
                                     .sub_tlvs
                                     .prefix_sids
                                     .get(&(PrefixSidAlgo::Spf as u8))
-                                    .cloned(),
+                                    .copied(),
                             }
                         });
                     ipv4_wide_iter = Some(iter);
@@ -1350,7 +1350,7 @@ fn vertex_networks<'a>(
                             .sub_tlvs
                             .prefix_sids
                             .get(&(PrefixSidAlgo::Spf as u8))
-                            .cloned(),
+                            .copied(),
                     });
                 ipv6_iter = Some(iter);
             }

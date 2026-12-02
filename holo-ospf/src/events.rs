@@ -1434,7 +1434,7 @@ where
                 lsa.hdr.lsa_id(),
                 lsa.hdr.adv_rtr(),
                 lsdb::LSA_INIT_SEQ_NO,
-                lsa.body.clone(),
+                lsa.body,
             );
             lsdb::originate(instance, arenas, lsdb_idx, lsa);
         } else {

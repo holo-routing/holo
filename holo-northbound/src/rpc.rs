@@ -190,7 +190,7 @@ where
     {
         process_rpc_relayed(data, children_nb_tx)
     } else {
-        let rpc_data_path = rpc.path().to_owned();
+        let rpc_data_path = rpc.path();
         let rpc_schema_path = rpc.schema().data_path();
         process_rpc_local(provider, data, rpc_data_path, rpc_schema_path)
     }

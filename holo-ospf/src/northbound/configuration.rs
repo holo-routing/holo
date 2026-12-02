@@ -867,7 +867,7 @@ where
         Event::InstanceIdUpdate => {
             for area_idx in instance.arenas.areas.indexes().collect::<Vec<_>>() {
                 let area = &mut instance.arenas.areas[area_idx];
-                for iface_idx in area.interfaces.indexes().collect::<Vec<_>>() {
+                for iface_idx in area.interfaces.indexes() {
                     let iface = &mut instance.arenas.interfaces[iface_idx];
                     iface.config.instance_id.resolved = iface.config.instance_id.explicit.unwrap_or(instance.config.instance_id);
                 }
@@ -1166,9 +1166,8 @@ where
             }
         }
         Event::UpdateTraceOptions => {
-            for area_idx in instance.arenas.areas.indexes().collect::<Vec<_>>() {
-                let area = &mut instance.arenas.areas[area_idx];
-                for iface_idx in area.interfaces.indexes().collect::<Vec<_>>() {
+            for area in instance.arenas.areas.iter() {
+                for iface_idx in area.interfaces.indexes() {
                     let iface = &mut instance.arenas.interfaces[iface_idx];
                     iface.config.update_trace_options(&instance.config);
                 }

@@ -458,8 +458,8 @@ impl Neighbor {
                         TlsCfgError::InvalidTlsClientCfg(e),
                     )
                 })?
-                .with_root_certificates(root_store.clone())
-                .with_client_auth_cert(my_certs.clone(), pkey.clone_key())
+                .with_root_certificates(root_store)
+                .with_client_auth_cert(my_certs, pkey)
                 .map_err(|e| {
                     NbrTlsError::TlsCfgError(
                         self.remote_addr,

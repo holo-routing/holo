@@ -313,8 +313,7 @@ impl<'a> StructBuilder<'a> {
             .snode
             .list_keys()
             .map(|snode| format!("[{}='{{}}']", snode.name()))
-            .collect::<Vec<_>>()
-            .join("");
+            .collect::<String>();
         let fmt_args = self
             .snode
             .list_keys()

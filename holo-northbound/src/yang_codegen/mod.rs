@@ -196,7 +196,6 @@ fn generate_module(
             && let Some(leaf_type) = snode.leaf_type()
         {
             let dflt_type = leaf_type.base_type();
-            let dflt_value = dflt_value.to_owned();
             generate_default_value(w, dflt_type, dflt_value)?;
         }
 

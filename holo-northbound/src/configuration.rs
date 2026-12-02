@@ -420,7 +420,7 @@ pub fn changes_from_diff(diff: &DataDiff<'static>) -> ConfigChanges {
 
                     let change_key =
                         ChangeKey::new(dnode.schema().data_path(), operation);
-                    changes.push((change_key, dnode.path().to_owned()));
+                    changes.push((change_key, dnode.path()));
                 }
             }
             DataDiffOp::Delete => {
@@ -430,7 +430,7 @@ pub fn changes_from_diff(diff: &DataDiff<'static>) -> ConfigChanges {
                         dnode.schema().data_path(),
                         ChangeOp::Delete,
                     );
-                    changes.push((change_key, dnode.path().to_owned()));
+                    changes.push((change_key, dnode.path()));
                     continue;
                 }
 
@@ -445,7 +445,7 @@ pub fn changes_from_diff(diff: &DataDiff<'static>) -> ConfigChanges {
                         dnode.schema().data_path(),
                         ChangeOp::Delete,
                     );
-                    changes.push((change_key, dnode.path().to_owned()));
+                    changes.push((change_key, dnode.path()));
                 }
             }
             DataDiffOp::Replace => {
@@ -458,7 +458,7 @@ pub fn changes_from_diff(diff: &DataDiff<'static>) -> ConfigChanges {
                     dnode.schema().data_path(),
                     ChangeOp::Modify,
                 );
-                changes.push((change_key, dnode.path().to_owned()));
+                changes.push((change_key, dnode.path()));
             }
         }
     }

@@ -341,7 +341,7 @@ impl Adjacency {
         let client_id =
             bfd::ClientId::new(Protocol::ISIS, instance.name.to_owned());
         instance.tx.ibus.bfd_session_reg(
-            sess_key.clone(),
+            sess_key,
             client_id,
             Some(iface.config.bfd_params),
         );

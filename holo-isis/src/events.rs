@@ -338,9 +338,9 @@ fn process_pdu_hello_lan(
     adj.protocols_supported = hello.tlvs.protocols_supported().collect();
     adj.area_addrs = hello.tlvs.area_addrs().cloned().collect();
     adj.topologies = hello_topologies;
-    adj.neighbors = hello.tlvs.neighbors().cloned().collect();
-    adj.ipv4_addrs = hello.tlvs.ipv4_addrs().cloned().collect();
-    adj.ipv6_addrs = hello.tlvs.ipv6_addrs().cloned().collect();
+    adj.neighbors = hello.tlvs.neighbors().copied().collect();
+    adj.ipv4_addrs = hello.tlvs.ipv4_addrs().copied().collect();
+    adj.ipv6_addrs = hello.tlvs.ipv6_addrs().copied().collect();
     if let Some(ext_seqnum) = ext_seqnum {
         adj.ext_seqnum.insert(hello.hdr.pdu_type, ext_seqnum);
     }
@@ -550,8 +550,8 @@ fn process_pdu_hello_p2p(
     if let Some(three_way_adj) = &hello.tlvs.three_way_adj {
         adj.ext_circuit_id = three_way_adj.local_circuit_id;
     }
-    adj.ipv4_addrs = hello.tlvs.ipv4_addrs().cloned().collect();
-    adj.ipv6_addrs = hello.tlvs.ipv6_addrs().cloned().collect();
+    adj.ipv4_addrs = hello.tlvs.ipv4_addrs().copied().collect();
+    adj.ipv6_addrs = hello.tlvs.ipv6_addrs().copied().collect();
     if let Some(ext_seqnum) = ext_seqnum {
         adj.ext_seqnum.insert(hello.hdr.pdu_type, ext_seqnum);
     }

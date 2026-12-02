@@ -97,14 +97,17 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 borrowed_box = "allow"
+cloned_instead_of_copied = "warn"
 equatable_if_let = "warn"
 field_reassign_with_default = "allow"
 large_enum_variant = "allow"
 manual_range_contains = "allow"
 match_single_binding = "allow"
+redundant_clone = "warn"
 result_large_err = "allow"
 single_match = "allow"
 too_many_arguments = "allow"
+unnecessary_join = "warn"
 
 # Build profile descriptions:
 #

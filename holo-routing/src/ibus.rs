@@ -333,7 +333,7 @@ pub(crate) fn notify_redistribute_add(
         nexthops: route.nexthops.to_vec(),
     };
     let msg = IbusMsg::RouteRedistributeAdd(msg);
-    send(&sub.tx, msg.clone());
+    send(&sub.tx, msg);
 }
 
 // Sends route redistribute delete notification.
@@ -350,7 +350,7 @@ pub(crate) fn notify_redistribute_del(
 
     let msg = RouteKeyMsg { protocol, prefix };
     let msg = IbusMsg::RouteRedistributeDel(msg);
-    send(&sub.tx, msg.clone());
+    send(&sub.tx, msg);
 }
 
 // Sends route redistribute delete notification.

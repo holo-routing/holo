@@ -106,7 +106,7 @@ impl Interface {
         for adj_idx in adjacencies
             .get_by_iface(&self.name)
             .iter()
-            .flat_map(|adjs| adjs.values().cloned())
+            .flat_map(|adjs| adjs.values().copied())
             .collect::<Vec<InterfaceIndex>>()
         {
             discovery::adjacency_delete(

@@ -894,9 +894,10 @@ impl Hello {
         }
 
         // Calculate the total padding required.
-        let mut rem_padding = max_size as usize
-            - Header::fixed_header_length(self.hdr.pdu_type) as usize
-            - total_tlv_len;
+        let mut rem_padding = (max_size as usize).saturating_sub(
+            Header::fixed_header_length(self.hdr.pdu_type) as usize
+                + total_tlv_len,
+        );
 
         // Add as many Padding TLVs as necessary.
         while rem_padding >= 2 {

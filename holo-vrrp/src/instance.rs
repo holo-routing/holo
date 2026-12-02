@@ -456,14 +456,9 @@ impl Instance {
     // address as the source address when sending out
     // ipv6 packets. We will use the mvlans link local address
     pub(crate) fn link_local_address(&self) -> Option<Ipv6Addr> {
-        self.mvlan
-            .system
-            .addresses
-            .iter()
-            .find_map(|addr| match Ipv6Addr::get(addr.ip()) {
-                None => None,
-                Some(addr) => addr.is_unicast_link_local().then_some(addr),
-            })
+        self.mvlan.system.addresses.iter().find_map(|addr| {
+            Ipv6Addr::get(addr.ip()).filter(Ipv6Addr::is_unicast_link_local)
+        })
     }
 
     pub(crate) fn send_vrrp_advertisement(&mut self, src_ip: IpAddr) {

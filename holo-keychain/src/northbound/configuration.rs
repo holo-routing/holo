@@ -167,16 +167,10 @@ fn apply_key_chain_key(keychain: &mut Keychain, key_id: u64, change: KeyChainKey
                     key.data.algo = algo;
                 }
                 KeyChainKeyEntryChange::KeyStringKeystring(string) => {
-                    key.data.string = match string {
-                        Some(string) => string.into_bytes(),
-                        None => Vec::new(),
-                    };
+                    key.data.string = string.map(String::into_bytes).unwrap_or_default();
                 }
                 KeyChainKeyEntryChange::KeyStringHexadecimalString(string) => {
-                    key.data.string = match string {
-                        Some(string) => string.0,
-                        None => Vec::new(),
-                    };
+                    key.data.string = string.map(|string| string.0).unwrap_or_default();
                 }
             }
         }

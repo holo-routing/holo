@@ -38,13 +38,8 @@ pub async fn bift_sync_fastclick(bift: &Bift) {
             .enumerate()
             .flat_map(|(idx, b)| {
                 (0..8)
-                    .filter_map(|i| {
-                        if b & (1 << i) != 0 {
-                            Some(format!("{}", idx * 8 + i))
-                        } else {
-                            None
-                        }
-                    })
+                    .filter(|i| b & (1 << i) != 0)
+                    .map(|i| format!("{}", idx * 8 + i))
                     .collect::<Vec<String>>()
             })
             .collect::<Vec<String>>()

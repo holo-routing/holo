@@ -1884,11 +1884,7 @@ impl LsaAsExternal {
         let prefix_options =
             PrefixOptions::from_bits_truncate(buf.try_get_u8()?);
         let ref_lsa_type = buf.try_get_u16()?;
-        let ref_lsa_type = if ref_lsa_type != 0 {
-            Some(LsaType(ref_lsa_type))
-        } else {
-            None
-        };
+        let ref_lsa_type = (ref_lsa_type != 0).then_some(LsaType(ref_lsa_type));
         let prefix = decode_prefix(af, plen, buf)?;
         let fwd_addr = if flags.contains(LsaAsExternalFlags::F) {
             Some(decode_16bit_addr(af, buf)?)

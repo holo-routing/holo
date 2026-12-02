@@ -73,13 +73,8 @@ impl Birt {
                 Ok(bfr_bs) => {
                     let ifname = interfaces
                         .iter()
-                        .filter_map(|iface| {
-                            if iface.ifindex == nbr.ifindex {
-                                Some(iface.name.clone())
-                            } else {
-                                None
-                            }
-                        })
+                        .filter(|iface| iface.ifindex == nbr.ifindex)
+                        .map(|iface| iface.name.clone())
                         .collect::<Vec<String>>();
                     // Pattern matching is mandatory as Bitstring does not implement Copy, hence cannot use Entry interface
                     let key = (*sd_id, nbr.bfr_nbr, bfr_bs.si);

@@ -649,14 +649,10 @@ fn lsp_build_tlvs_is_reach(
 
                 // Add extended IS reachability.
                 if metric_type.is_wide_enabled() && standard_mt {
-                    let af = if instance
+                    let af = instance
                         .config
                         .is_topology_enabled(MtId::Ipv6Unicast)
-                    {
-                        Some(AddressFamily::Ipv4)
-                    } else {
-                        None
-                    };
+                        .then_some(AddressFamily::Ipv4);
                     let sub_tlvs = lsp_build_is_reach_lan_stlvs(
                         instance,
                         iface,
@@ -737,14 +733,10 @@ fn lsp_build_tlvs_is_reach(
                     && adj.bfd.ipv4.as_ref().is_none_or(|bfd| bfd.is_up())
                     && adj.bfd.ipv6.as_ref().is_none_or(|bfd| bfd.is_up())
                 {
-                    let af = if instance
+                    let af = instance
                         .config
                         .is_topology_enabled(MtId::Ipv6Unicast)
-                    {
-                        Some(AddressFamily::Ipv4)
-                    } else {
-                        None
-                    };
+                        .then_some(AddressFamily::Ipv4);
                     let sub_tlvs =
                         lsp_build_is_reach_p2p_stlvs(instance, iface, adj, af);
                     ext_is_reach.push(IsReach {

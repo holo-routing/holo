@@ -5,7 +5,7 @@
 //
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::Ipv4Addr;
 
 use bitflags::bitflags;
 use derive_new::new;
@@ -421,13 +421,7 @@ impl Interfaces {
         ) -> Option<Ipv4Addr> {
             interfaces
                 .flat_map(|iface| iface.addresses.values())
-                .filter_map(|addr| {
-                    if let IpAddr::V4(addr) = addr.addr.ip() {
-                        Some(addr)
-                    } else {
-                        None
-                    }
-                })
+                .filter_map(|addr| Ipv4Addr::get(addr.addr.ip()))
                 .filter(|addr| !addr.is_loopback())
                 .filter(|addr| !addr.is_link_local())
                 .filter(|addr| !addr.is_multicast())

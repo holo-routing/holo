@@ -609,7 +609,7 @@ impl<'a> YangContainer<'a, Instance<Ospfv3>> for ospf::database::as_scope_lsa_ty
             metric: Some(lsa_body.metric),
             flags: Some(lsa_body.flags),
             referenced_ls_type: lsa_body.ref_lsa_type,
-            unknown_referenced_ls_type: lsa_body.ref_lsa_type.and_then(|ref_lsa_type| if ref_lsa_type.function_code().is_none() { Some(ref_lsa_type.0) } else { None }),
+            unknown_referenced_ls_type: lsa_body.ref_lsa_type.filter(|ref_lsa_type| ref_lsa_type.function_code().is_none()).map(|ref_lsa_type| ref_lsa_type.0),
             prefix: Some(lsa_body.prefix),
             forwarding_address: lsa_body.fwd_addr.map(|addr| match addr {
                 IpAddr::V4(addr) => addr.to_ipv6_mapped(),
@@ -1812,7 +1812,7 @@ impl<'a> YangContainer<'a, Instance<Ospfv3>> for ospf::areas::area::database::ar
         let lsa_body = lsa.body.as_std_intra_area_prefix()?;
         Some(Self {
             referenced_ls_type: Some(lsa_body.ref_lsa_type),
-            unknown_referenced_ls_type: if lsa_body.ref_lsa_type.function_code().is_none() { Some(lsa_body.ref_lsa_type.0) } else { None },
+            unknown_referenced_ls_type: lsa_body.ref_lsa_type.function_code().is_none().then_some(lsa_body.ref_lsa_type.0),
             referenced_link_state_id: Some(lsa_body.ref_lsa_id.into()),
             referenced_adv_router: Some(lsa_body.ref_adv_rtr),
             num_of_prefixes: Some(lsa_body.prefixes.len() as _),

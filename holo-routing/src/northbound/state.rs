@@ -452,7 +452,7 @@ impl<'a> YangList<'a, Master> for routing::birts::birt::bfr_id::BfrId {
     type ListEntry = BfrId;
 
     fn iter(master: &'a Master, &sd_id_arg: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
-        let iter = master.birt.entries.keys().filter_map(move |(sd_id, bfr_id, _bsl)| if *sd_id == sd_id_arg { Some(*bfr_id) } else { None });
+        let iter = master.birt.entries.keys().filter_map(move |(sd_id, bfr_id, _bsl)| (*sd_id == sd_id_arg).then_some(*bfr_id));
         Some(iter)
     }
 
@@ -468,7 +468,7 @@ impl<'a> YangList<'a, Master> for routing::birts::birt::bfr_id::birt_entry::Birt
     type ListEntry = (u8, BfrId, Bsl);
 
     fn iter(master: &'a Master, &bfr_id_arg: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
-        let iter = master.birt.entries.keys().filter_map(move |(sd_id, bfr_id, bsl)| if *bfr_id == bfr_id_arg { Some((*sd_id, *bfr_id, *bsl)) } else { None });
+        let iter = master.birt.entries.keys().filter_map(move |(sd_id, bfr_id, bsl)| (*bfr_id == bfr_id_arg).then_some((*sd_id, *bfr_id, *bsl)));
         Some(iter)
     }
 

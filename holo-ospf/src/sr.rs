@@ -173,7 +173,11 @@ where
             index_to_label(instance, router_id, index, &ri.srgb)?
         }
         Sid::Label(label) => {
-            // Absolute label (V/L flags are set).
+            // V/L SIDs have local significance, so only the advertising router
+            // can use them as input labels.
+            if !local {
+                return Ok(None);
+            }
             label
         }
     };

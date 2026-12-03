@@ -33,7 +33,7 @@ use crate::error::Error;
 use crate::flooding::FloodingReduction;
 use crate::interface::CircuitIdAllocator;
 use crate::lsdb::{LspEntry, LspLogEntry};
-use crate::northbound::configuration::InstanceCfg;
+use crate::northbound::configuration::{InstanceCfg, LspGenCfg};
 use crate::packet::{LevelNumber, LevelType, Levels, SystemId};
 use crate::route::{Route, RouteFlags, RouteSys, SummaryRoute};
 use crate::spf::{SpfLogEntry, SpfScheduler, Spt, Topologies};
@@ -112,7 +112,7 @@ pub struct InstanceState {
 #[derive(Debug, Default)]
 pub struct LspGenState {
     pub last: Option<Instant>,
-    pub hold: Option<Duration>,
+    pub doublings: u32,
     pub task: Option<TimeoutTask>,
     pub levels: Option<LevelType>,
 }
@@ -502,6 +502,41 @@ impl InstanceState {
     }
 }
 
+// ===== impl LspGenState =====
+
+impl LspGenState {
+    // Returns how long to wait before the next LSP origination.
+    pub fn next_delay(&self, cfg: &LspGenCfg, now: Instant) -> Duration {
+        // First LSP generation, use the initial delay.
+        let Some(last) = self.last else {
+            return cfg.initial_wait;
+        };
+
+        // Wait for what is left of the hold-time, but no less than the initial
+        // delay, to group changes that occur close together.
+        let hold = cfg.second_wait * 2u32.saturating_pow(self.doublings);
+        hold.min(cfg.max_wait)
+            .saturating_sub(now.duration_since(last))
+            .max(cfg.initial_wait)
+    }
+
+    // Updates the backoff after the origination of new LSPs.
+    pub fn update_backoff(&mut self, cfg: &LspGenCfg, now: Instant) {
+        // Update the hold-time.
+        self.doublings = match self.last {
+            // Apply exponential backoff.
+            Some(last) if now.duration_since(last) <= 2 * cfg.max_wait => {
+                self.doublings + 1
+            }
+            // First LSP generation, or first one after a quiet period.
+            _ => 0,
+        };
+
+        // Update time of last LSP origination.
+        self.last = Some(now);
+    }
+}
+
 // ===== impl ProtocolInputChannelsTx =====
 
 impl ProtocolInputChannelsTx {
@@ -643,29 +678,11 @@ impl InstanceUpView<'_> {
                 return;
             }
 
-            let initial = self.config.lsp_generation.initial_wait;
-            let max = self.config.lsp_generation.max_wait;
-
-            // Reset hold-time
-            if let Some(last) = self.state.lsp_gen.last
-                && last.elapsed() > 2 * max
-            {
-                self.state.lsp_gen.hold = None;
-            }
-
-            let lsp_gen = &self.state.lsp_gen;
-            let timeout = match (lsp_gen.last, lsp_gen.hold) {
-                // Wait for what is left of the hold-time, but no less than the
-                // initial delay, to group changes that occur close together.
-                (Some(last), Some(hold)) => {
-                    hold.saturating_sub(last.elapsed()).max(initial)
-                }
-                // First LSP generation, use the initial delay.
-                _ => initial,
-            };
+            let cfg = &self.config.lsp_generation;
+            let delay = self.state.lsp_gen.next_delay(cfg, Instant::now());
             let task = tasks::lsp_originate_timer(
                 &self.tx.protocol_input.lsp_originate,
-                timeout,
+                delay,
             );
             self.state.lsp_gen.task = Some(task);
         }

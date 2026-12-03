@@ -1491,22 +1491,8 @@ pub(crate) fn process_lsp_originate(
     }
 
     if updated {
-        // Update time of last LSP origination.
-        instance.state.lsp_gen.last = Some(Instant::now());
-
-        #[cfg(not(feature = "deterministic"))]
-        {
-            // Update hold interval
-            let second = instance.config.lsp_generation.second_wait;
-            let max = instance.config.lsp_generation.max_wait;
-
-            instance.state.lsp_gen.hold = match instance.state.lsp_gen.hold {
-                // Apply exponential backoff
-                Some(interval) => Some((2 * interval).min(max)),
-                // Initialize hold-time
-                None => Some(second),
-            };
-        }
+        let cfg = &instance.config.lsp_generation;
+        instance.state.lsp_gen.update_backoff(cfg, Instant::now());
     }
 
     Ok(())

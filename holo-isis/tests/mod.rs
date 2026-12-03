@@ -8,4 +8,5 @@
 //
 
 mod conformance;
+mod lsp_gen;
 mod packet;

@@ -638,7 +638,7 @@ impl InstanceUpView<'_> {
 
         #[cfg(not(feature = "deterministic"))]
         {
-            // If LSP origination is currently in backoff, do nothing.
+            // If LSP origination is already scheduled, do nothing.
             if self.state.lsp_gen.task.is_some() {
                 return;
             }
@@ -653,39 +653,21 @@ impl InstanceUpView<'_> {
                 self.state.lsp_gen.hold = None;
             }
 
-            match self.state.lsp_gen.hold {
-                Some(hold) => {
-                    // Currently in backoff
-
-                    // If the minimum interval since the last LSP origination hasn't
-                    // passed, initiate a backoff timer and return.
-                    if let Some(last) = self.state.lsp_gen.last
-                        && last.elapsed() < hold
-                    {
-                        let task = tasks::lsp_originate_timer(
-                            &self.tx.protocol_input.lsp_originate,
-                            hold,
-                        );
-                        self.state.lsp_gen.task = Some(task);
-                        return;
-                    }
-
-                    // Otherwise, directly trigger LSP origination
-                    let _ = self
-                        .tx
-                        .protocol_input
-                        .lsp_originate
-                        .send(LspOriginateMsg {});
+            let lsp_gen = &self.state.lsp_gen;
+            let timeout = match (lsp_gen.last, lsp_gen.hold) {
+                // Wait for what is left of the hold-time, but no less than the
+                // initial delay, to group changes that occur close together.
+                (Some(last), Some(hold)) => {
+                    hold.saturating_sub(last.elapsed()).max(initial)
                 }
-                None => {
-                    // First LSP generation, use initial LSP delay
-                    let task = tasks::lsp_originate_timer(
-                        &self.tx.protocol_input.lsp_originate,
-                        initial,
-                    );
-                    self.state.lsp_gen.task = Some(task);
-                }
-            }
+                // First LSP generation, use the initial delay.
+                _ => initial,
+            };
+            let task = tasks::lsp_originate_timer(
+                &self.tx.protocol_input.lsp_originate,
+                timeout,
+            );
+            self.state.lsp_gen.task = Some(task);
         }
     }
 }

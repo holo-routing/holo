@@ -9,6 +9,7 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::time::Instant;
 
 use chrono::Utc;
 use holo_utils::bytes::Bytes;
@@ -1473,7 +1474,7 @@ pub(crate) fn process_lsp_originate(
     instance: &mut InstanceUpView<'_>,
     arenas: &mut InstanceArenas,
 ) -> Result<(), Error> {
-    // Clear LSP origination backoff.
+    // Clear the pending LSP origination request.
     instance.state.lsp_gen.task = None;
     let Some(level_type) = instance.state.lsp_gen.levels.take() else {
         return Ok(());
@@ -1490,6 +1491,9 @@ pub(crate) fn process_lsp_originate(
     }
 
     if updated {
+        // Update time of last LSP origination.
+        instance.state.lsp_gen.last = Some(Instant::now());
+
         #[cfg(not(feature = "deterministic"))]
         {
             // Update hold interval

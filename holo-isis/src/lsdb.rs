@@ -1684,8 +1684,9 @@ pub(crate) fn install<'a>(
     &mut lsp_entries[lse_idx]
 }
 
-// Originate a new LSP for a specific level.
-// Returns whether any fragment got updated in the process
+// Originates new versions of all local LSPs whose content has changed.
+//
+// Returns whether any LSP was originated.
 pub(crate) fn lsp_originate_all(
     instance: &mut InstanceUpView<'_>,
     arenas: &mut InstanceArenas,
@@ -1741,11 +1742,6 @@ pub(crate) fn lsp_originate_all(
     }) {
         let reason = LspPurgeReason::Removed;
         instance.tx.protocol_input.lsp_purge(level, lse.id, reason);
-    }
-
-    if updated {
-        // Update time of last LSP origination.
-        instance.state.lsp_gen.last = Some(Instant::now());
     }
 
     updated

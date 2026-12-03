@@ -997,8 +997,12 @@ module holo-isis {
         + "rt:control-plane-protocol/isis:isis" {
     description
       "Augments IS-IS with support for configuring the LSP generation
-       timer";
+       timers.";
     container lsp-generation {
+      must "second-wait <= max-wait" {
+        error-message
+          "The second wait interval can't exceed the maximum wait interval.";
+      }
       description
         "LSP generation interval configuration.";
       leaf initial-wait {
@@ -1008,8 +1012,10 @@ module holo-isis {
         default "50";
         units "milliseconds";
         description
-          "Time interval delaying the generation of the first LSP
-           after a quiet period.";
+          "Minimum delay between a change and the generation of the
+           corresponding LSP, used to group changes that occur close
+           together. The first LSP generation after a quiet period is
+           subject to this delay only.";
       }
       leaf second-wait {
         type uint16 {
@@ -1018,8 +1024,9 @@ module holo-isis {
         default "200";
         units "milliseconds";
         description
-          "Minimum hold-time used for generation. This timer is used
-           from starting from the second LSP generation";
+          "Initial hold-time between consecutive LSP generations. It
+           applies from the second LSP generation after a quiet period,
+           and doubles with every new generation up to max-wait.";
       }
       leaf max-wait {
         type uint16 {
@@ -1028,7 +1035,9 @@ module holo-isis {
         default "5000";
         units "milliseconds";
         description
-          "Maximum hold-time used for LSP generation.";
+          "Maximum hold-time between consecutive LSP generations. The
+           hold-time is reset once no LSP has been generated for twice
+           this interval.";
       }
     }
   }

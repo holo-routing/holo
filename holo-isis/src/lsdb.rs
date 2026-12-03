@@ -1695,6 +1695,7 @@ pub(crate) fn lsp_originate_all(
     let lsdb = instance.state.lsdb.get(level);
     let before: HashSet<_> = lsdb
         .iter_for_system_id(&arenas.lsp_entries, system_id)
+        .filter(|lse| !lse.flags.contains(LspEntryFlags::PURGED))
         .map(|lse| lse.data.lsp_id)
         .collect();
     let mut after = HashSet::new();

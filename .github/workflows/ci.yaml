@@ -135,7 +135,10 @@ jobs:
           tool: cargo-fuzz
       # The prebuilt cargo-fuzz defaults to the musl target, which the sanitizers don't support
       - name: Check fuzz targets
-        run: cargo fuzz check --target x86_64-unknown-linux-gnu
+        run: |
+          # Use the same dependency versions as the main workspace
+          cp Cargo.lock fuzz/Cargo.lock
+          cargo fuzz check --target x86_64-unknown-linux-gnu
 
   bench-build-check:
     name: Benchmark Build Check

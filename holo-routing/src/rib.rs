@@ -87,7 +87,7 @@ pub struct NhtResolution {
 #[derive(Debug)]
 #[derive(new)]
 pub struct RedistributeSub {
-    pub protocols: BTreeSet<(AddressFamily, Protocol)>,
+    pub protocols: BTreeSet<(AddressFamily, Protocol, Option<String>)>,
     pub tx: IbusSender,
 }
 
@@ -430,7 +430,7 @@ impl Rib {
                     // replaces the deleted one.
                     .filter(|sub| {
                         best_protocol.is_none_or(|protocol| {
-                            !sub.protocols.contains(&(af, protocol))
+                            !sub.protocols.contains(&(af, protocol, None))
                         })
                     })
                 {
@@ -673,7 +673,7 @@ impl Rib {
 // ===== impl Route =====
 
 impl Route {
-    fn new(
+    pub(crate) fn new(
         protocol: Protocol,
         owner: Option<IbusClientId>,
         kind: RouteKind,

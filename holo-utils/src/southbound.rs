@@ -69,7 +69,7 @@ pub enum RouteKind {
 }
 
 // Route opaque attributes.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[derive(Deserialize, Serialize)]
 #[derive(EnumAsInner)]
 pub enum RouteOpaqueAttrs {

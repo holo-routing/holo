@@ -23,6 +23,10 @@ module holo-bgp {
     prefix bgp;
   }
 
+  import holo-routing {
+    prefix hr;
+  }
+
   organization
     "Holo Routing Stack";
 
@@ -197,7 +201,12 @@ module holo-bgp {
     list redistribution {
       key "type";
       description
-        "Parameters relating to route redistribution for the AFI-SAFI";
+        "Parameters relating to route redistribution for the AFI-SAFI.
+         When type is 'holo-routing:kernel', routes from the main
+         kernel routing table (table 254) are redistributed; to
+         redistribute from a non-default kernel table use the
+         redistribution-kernel list instead. The two forms are
+         mutually exclusive per AFI-SAFI.";
 
       leaf type {
         type identityref {
@@ -210,7 +219,8 @@ module holo-bgp {
            + " or . = 'ietf-ospf:ospfv2'"
            + " or . = 'ietf-ospf:ospfv3'"
            + " or . = 'ietf-rip:ripv2'"
-           + " or . = 'ietf-rip:ripng'" {
+           + " or . = 'ietf-rip:ripng'"
+           + " or . = 'holo-routing:kernel'" {
           error-message
             "Invalid protocol type.";
         }
@@ -218,6 +228,35 @@ module holo-bgp {
           "Type of the control-plane protocol -- an identity
            derived from the 'control-plane-protocol'
            base identity.";
+      }
+    }
+
+    list redistribution-kernel {
+      key "rib";
+      description
+        "Redistribute routes imported into a specific RIB bound
+         to a Linux kernel routing table (see holo-routing's
+         kernel-table-id). This is the equivalent of FRR's
+         'redistribute table ... direct': the routes never enter
+         the default RIB and are advertised to BGP directly from
+         their source RIB.";
+      leaf rib {
+        type leafref {
+          path "/rt:routing/rt:ribs/rt:rib/rt:name";
+        }
+        must "count(/rt:routing/rt:ribs/rt:rib"
+           + "[rt:name=current()]/hr:kernel-table-id) > 0" {
+          error-message
+            "A redistribution-kernel target must be a RIB bound"
+            + " to a kernel routing table.";
+        }
+        must "/rt:routing/rt:ribs/rt:rib[rt:name=current()]"
+           + "/rt:address-family = 'rt:ipv4'" {
+          error-message
+            "A redistribution-kernel target must be an IPv4 RIB.";
+        }
+        description
+          "Name of the kernel-table RIB to redistribute from.";
       }
     }
   }
@@ -228,7 +267,12 @@ module holo-bgp {
     list redistribution {
       key "type";
       description
-        "Parameters relating to route redistribution for the AFI-SAFI";
+        "Parameters relating to route redistribution for the AFI-SAFI.
+         When type is 'holo-routing:kernel', routes from the main
+         kernel routing table (table 254) are redistributed; to
+         redistribute from a non-default kernel table use the
+         redistribution-kernel list instead. The two forms are
+         mutually exclusive per AFI-SAFI.";
 
       leaf type {
         type identityref {
@@ -241,7 +285,8 @@ module holo-bgp {
            + " or . = 'ietf-ospf:ospfv2'"
            + " or . = 'ietf-ospf:ospfv3'"
            + " or . = 'ietf-rip:ripv2'"
-           + " or . = 'ietf-rip:ripng'" {
+           + " or . = 'ietf-rip:ripng'"
+           + " or . = 'holo-routing:kernel'" {
           error-message
             "Invalid protocol type.";
         }
@@ -249,6 +294,35 @@ module holo-bgp {
           "Type of the control-plane protocol -- an identity
            derived from the 'control-plane-protocol'
            base identity.";
+      }
+    }
+
+    list redistribution-kernel {
+      key "rib";
+      description
+        "Redistribute routes imported into a specific RIB bound
+         to a Linux kernel routing table (see holo-routing's
+         kernel-table-id). This is the equivalent of FRR's
+         'redistribute table ... direct': the routes never enter
+         the default RIB and are advertised to BGP directly from
+         their source RIB.";
+      leaf rib {
+        type leafref {
+          path "/rt:routing/rt:ribs/rt:rib/rt:name";
+        }
+        must "count(/rt:routing/rt:ribs/rt:rib"
+           + "[rt:name=current()]/hr:kernel-table-id) > 0" {
+          error-message
+            "A redistribution-kernel target must be a RIB bound"
+            + " to a kernel routing table.";
+        }
+        must "/rt:routing/rt:ribs/rt:rib[rt:name=current()]"
+           + "/rt:address-family = 'rt:ipv6'" {
+          error-message
+            "A redistribution-kernel target must be an IPv6 RIB.";
+        }
+        description
+          "Name of the kernel-table RIB to redistribute from.";
       }
     }
   }

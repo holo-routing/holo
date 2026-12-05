@@ -7,15 +7,17 @@
 use std::collections::{BTreeSet, btree_map};
 use std::sync::Arc;
 
-use holo_northbound::configuration::{ConfigOp, Provider, YangConfigOps};
-use holo_northbound::error::ApplyError;
+use holo_northbound::configuration::{ConfigOp, Provider, ValidateFn, YangConfigOps};
+use holo_northbound::error::{ApplyError, ValidationError};
 use holo_utils::bgp::{Comm, ExtComm, Extv6Comm, LargeComm};
 use holo_utils::ip::AddressFamily;
 use holo_utils::policy::{
     BgpEqOperator, BgpPolicyAction, BgpPolicyActionType, BgpPolicyCondition, BgpPolicyConditionType, BgpSetCommMethod, BgpSetCommOptions, IpPrefixRange, MatchSetRestrictedType, MatchSetType, MetricModification, NeighborSet, Policy,
     PolicyAction, PolicyActionType, PolicyCondition, PolicyConditionType, PolicyStmt, PrefixSet, TagSet,
 };
+use holo_utils::yang::DataTreeExt;
 use holo_yang::TryFromYang;
+use yang5::data::DataTree;
 
 use crate::Master;
 use crate::northbound::yang_gen::config::{
@@ -1403,6 +1405,10 @@ impl Provider for Master {
 
     const YANG_OPS_CONFIG: YangConfigOps<ConfigChange> = config::YANG_OPS_CONFIG;
 
+    fn validation_fns() -> Vec<ValidateFn> {
+        vec![validate]
+    }
+
     fn apply(&mut self, change: ConfigChange, _resource: &mut Option<Resource>, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
         apply_master(self, change, event_queue)
     }
@@ -1411,3 +1417,21 @@ impl Provider for Master {
         process_event(self, event);
     }
 }
+
+// ===== global functions =====
+
+pub fn validate(config: &DataTree<'static>) -> Result<(), ValidationError> {
+    use crate::northbound::yang_gen::routing_policy::policy_definitions::policy_definition::statements::statement::conditions;
+
+    // Keep unsupported conditions from silently matching routes. A non-match
+    // is also unsafe: a conditional rejection could fall through to acceptance.
+    for path in [conditions::call_policy::PATH, conditions::match_interface::interface::PATH, conditions::match_route_type::route_type::PATH] {
+        if let Some(dnode) = config.iter_path(path).next() {
+            return Err(ValidationError::new(&dnode, "Unsupported routing policy condition."));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

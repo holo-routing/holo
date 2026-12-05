@@ -18,6 +18,7 @@ use holo_utils::policy::{
     MetricModification, Policy, PolicyAction, PolicyCondition, PolicyResult,
     PolicyType,
 };
+use holo_utils::protocol::Protocol;
 use holo_utils::southbound::RouteOpaqueAttrs;
 use ipnetwork::IpNetwork;
 use serde::{Deserialize, Serialize};
@@ -171,11 +172,18 @@ fn process_policies<'a>(
 
     for stmt in policies.iter().flat_map(|policy| policy.stmts.values()) {
         // Check if all conditions in the policy statement are satisfied.
-        if !stmt.conditions.values().all(|condition| {
-            process_stmt_condition(
+        let mut matches = true;
+        for condition in stmt.conditions.values() {
+            let Some(result) = process_stmt_condition(
                 afi_safi, &prefix, &rpinfo, condition, match_sets,
-            )
-        }) {
+            ) else {
+                // Unsupported conditions must not fall through to a
+                // later statement or the default policy.
+                return PolicyResult::Reject;
+            };
+            matches &= result;
+        }
+        if !matches {
             continue;
         }
 
@@ -218,29 +226,27 @@ fn process_policies<'a>(
 
 // Processes a single condition statement within a routing policy.
 //
-// Returns a boolean value indicating whether the condition is met.
+// Returns whether the condition is met, or None if it is unsupported.
 fn process_stmt_condition(
     afi_safi: AfiSafi,
     prefix: &IpNetwork,
     rpinfo: &RoutePolicyInfo,
     condition: &PolicyCondition,
     match_sets: &MatchSets,
-) -> bool {
+) -> Option<bool> {
     let attrs = &rpinfo.attrs;
-    match condition {
+    Some(match condition {
         // "source-protocol"
         PolicyCondition::SrcProtocol(value) => {
-            let RouteOrigin::Protocol(protocol) = &rpinfo.origin else {
-                return true;
+            let protocol = match rpinfo.origin {
+                RouteOrigin::Neighbor { .. } => Protocol::BGP,
+                RouteOrigin::Protocol(protocol) => protocol,
             };
-
-            protocol == value
+            protocol == *value
         }
-        // "match-interface"
-        PolicyCondition::MatchInterface(_value) => {
-            // TODO
-            true
-        }
+        PolicyCondition::CallPolicy(_)
+        | PolicyCondition::MatchInterface(_)
+        | PolicyCondition::MatchRouteType(_) => return None,
         // "match-prefix-set"
         PolicyCondition::MatchPrefixSet(value) => {
             let af = prefix.address_family();
@@ -253,7 +259,7 @@ fn process_stmt_condition(
         PolicyCondition::MatchNeighborSet(value) => {
             let RouteOrigin::Neighbor { remote_addr, .. } = &rpinfo.origin
             else {
-                return true;
+                return Some(false);
             };
 
             match_sets
@@ -271,22 +277,8 @@ fn process_stmt_condition(
                 false
             }
         }
-        // "match-route-type"
-        PolicyCondition::MatchRouteType(_value) => {
-            let Some(_opaque_attrs) = &rpinfo.opaque_attrs else {
-                return true;
-            };
-
-            // TODO
-            true
-        }
         // "bgp-conditions"
         PolicyCondition::Bgp(condition) => {
-            let RouteOrigin::Neighbor { remote_addr, .. } = &rpinfo.origin
-            else {
-                return true;
-            };
-
             match condition {
                 // "local-pref"
                 BgpPolicyCondition::LocalPref { value, op } => attrs
@@ -307,6 +299,11 @@ fn process_stmt_condition(
                 }
                 // "match-neighbor"
                 BgpPolicyCondition::MatchNeighbor { value, match_type } => {
+                    let RouteOrigin::Neighbor { remote_addr, .. } =
+                        &rpinfo.origin
+                    else {
+                        return Some(false);
+                    };
                     match_type.compare(value, remote_addr)
                 }
                 // "route-type"
@@ -370,9 +367,7 @@ fn process_stmt_condition(
                 }
             }
         }
-        // Ignore unsupported conditions.
-        _ => true,
-    }
+    })
 }
 
 // Processes a single action statement within a routing policy, updating the
@@ -547,3 +542,6 @@ fn action_set_comm<T>(
         *comm_list = None;
     }
 }
+
+#[cfg(test)]
+mod tests;

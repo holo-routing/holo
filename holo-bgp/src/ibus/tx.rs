@@ -31,10 +31,17 @@ pub(crate) fn route_install(
     route: &LocalRoute,
     distance: u8,
 ) {
-    // Fill-in nexthops.
+    let kind = if route.attrs.blackhole {
+        RouteKind::Blackhole
+    } else {
+        RouteKind::Unicast
+    };
+
+    // Blackholes must not carry forwarding nexthops.
     let nexthops = route
         .nexthops
         .iter()
+        .filter(|_| !route.attrs.blackhole)
         .flat_map(|nexthops| nexthops.iter())
         .map(|nexthop| Nexthop::Recursive {
             addr: *nexthop,
@@ -46,7 +53,7 @@ pub(crate) fn route_install(
     // Install route.
     let msg = RouteMsg {
         protocol: Protocol::BGP,
-        kind: RouteKind::Unicast,
+        kind,
         prefix: prefix.into(),
         distance: distance.into(),
         metric: route.attrs.base.value.med.unwrap_or(0),

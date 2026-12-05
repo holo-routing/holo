@@ -36,6 +36,9 @@ pub enum Event {
     PolicyDelete(String),
 }
 
+#[cfg(test)]
+mod blackhole_tests;
+
 // ===== helper functions =====
 
 fn apply_master(master: &mut Master, change: ConfigChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
@@ -1018,6 +1021,10 @@ fn apply_statement(policy: &mut Policy, stmt_name: String, change: PolicyDefinit
                 PolicyDefinitionStatementEntryChange::ActionsBgpActionsSetLocalPref(local_pref) => match local_pref {
                     Some(local_pref) => stmt.action_add(PolicyAction::Bgp(BgpPolicyAction::SetLocalPref(local_pref))),
                     None => stmt.action_remove(PolicyActionType::Bgp(BgpPolicyActionType::SetLocalPref)),
+                },
+                PolicyDefinitionStatementEntryChange::ActionsBgpActionsSetBlackhole(blackhole) => match blackhole {
+                    Some(blackhole) => stmt.action_add(PolicyAction::Bgp(BgpPolicyAction::SetBlackhole(blackhole))),
+                    None => stmt.action_remove(PolicyActionType::Bgp(BgpPolicyActionType::SetBlackhole)),
                 },
                 PolicyDefinitionStatementEntryChange::ActionsBgpActionsSetNextHop(next_hop) => match next_hop {
                     Some(next_hop) => stmt.action_add(PolicyAction::Bgp(BgpPolicyAction::SetNexthop(next_hop))),

@@ -178,6 +178,7 @@ pub enum RouteOrigin {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RouteAttrs {
+    pub blackhole: bool,
     pub base: Arc<AttrSet<BaseAttrs>>,
     pub comm: Option<Arc<AttrSet<Comms>>>,
     pub ext_comm: Option<Arc<AttrSet<ExtComms>>>,
@@ -197,11 +198,13 @@ pub struct AttrSetsCxt {
     pub route: HashMap<RouteAttrsKey, Arc<RouteAttrs>>,
 }
 
-// Key identifying a unique combination of interned attribute sets by the
-// index of each per-category set. Indices are always nonzero, so the optional
-// fields fit in the same space as plain integers.
+// Key identifying the local forwarding disposition and a unique combination
+// of interned attribute sets by the index of each per-category set. Indices
+// are always nonzero, so the optional fields fit in the same space as plain
+// integers.
 #[derive(Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct RouteAttrsKey {
+    blackhole: bool,
     base: NonZeroU64,
     comm: Option<NonZeroU64>,
     ext_comm: Option<NonZeroU64>,
@@ -719,6 +722,7 @@ impl RouteOrigin {
 impl RouteAttrs {
     pub(crate) fn key(&self) -> RouteAttrsKey {
         RouteAttrsKey {
+            blackhole: self.blackhole,
             base: self.base.index,
             comm: self.comm.as_ref().map(|c| c.index),
             ext_comm: self.ext_comm.as_ref().map(|c| c.index),
@@ -730,6 +734,7 @@ impl RouteAttrs {
 
     pub(crate) fn get(&self) -> Attrs {
         Attrs {
+            blackhole: self.blackhole,
             base: self.base.value.clone(),
             comm: self.comm.as_ref().map(|set| set.value.clone()),
             ext_comm: self.ext_comm.as_ref().map(|set| set.value.clone()),
@@ -748,6 +753,7 @@ impl AttrSetsCxt {
         attrs: &Attrs,
     ) -> Arc<RouteAttrs> {
         let route_attrs = RouteAttrs {
+            blackhole: attrs.blackhole,
             base: self.base.get(&attrs.base),
             comm: attrs.comm.as_ref().map(|c| self.comm.get(c)),
             ext_comm: attrs.ext_comm.as_ref().map(|c| self.ext_comm.get(c)),
@@ -881,8 +887,8 @@ fn compute_nexthops<A>(
 where
     A: AddressFamily,
 {
-    // Handle locally originated routes.
-    if best_route.origin.is_local() {
+    // Locally originated and blackhole routes need no forwarding nexthops.
+    if best_route.origin.is_local() || best_route.attrs.blackhole {
         return None;
     }
 
@@ -904,6 +910,9 @@ where
         .filter_map(|adj_rib| {
             let adj_in = adj_rib.adj_in()?;
             let (route, selection) = adj_in.post.as_ref()?;
+            if route.attrs.blackhole {
+                return None;
+            }
             let route_ref = RouteRef {
                 origin: adj_in.origin,
                 route_type: adj_in.route_type,
@@ -993,11 +1002,15 @@ where
             continue;
         }
 
-        // Get interior cost to the route's nexthop.
+        // Get interior cost to the route's nexthop. Blackhole routes discard
+        // locally and have no interior forwarding cost or reachability check.
         if !cand.origin.is_local() {
-            let nexthop = A::nexthop_rx_extract(&cand.attrs.base.value);
-            cand.selection.igp_cost =
-                nht.get(&nexthop).and_then(|nht| nht.metric);
+            cand.selection.igp_cost = if cand.attrs.blackhole {
+                Some(0)
+            } else {
+                let nexthop = A::nexthop_rx_extract(&cand.attrs.base.value);
+                nht.get(&nexthop).and_then(|nht| nht.metric)
+            };
             if cand.selection.igp_cost.is_none() {
                 cand.selection.ineligible_reason =
                     Some(RouteIneligibleReason::Unresolvable);

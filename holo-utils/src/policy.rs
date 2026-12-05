@@ -362,6 +362,7 @@ pub enum PolicyAction {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 #[derive(Deserialize, Serialize)]
 pub enum BgpPolicyActionType {
+    SetBlackhole,
     SetRouteOrigin,
     SetLocalPref,
     SetNexthop,
@@ -377,6 +378,7 @@ pub enum BgpPolicyActionType {
 #[derive(Clone, Debug)]
 #[derive(Deserialize, Serialize)]
 pub enum BgpPolicyAction {
+    SetBlackhole(bool),
     SetRouteOrigin(Origin),
     SetLocalPref(u32),
     SetNexthop(BgpNexthop),
@@ -816,6 +818,9 @@ impl BgpPolicyCondition {
 impl BgpPolicyAction {
     fn as_type(&self) -> BgpPolicyActionType {
         match self {
+            BgpPolicyAction::SetBlackhole(..) => {
+                BgpPolicyActionType::SetBlackhole
+            }
             BgpPolicyAction::SetRouteOrigin(..) => {
                 BgpPolicyActionType::SetRouteOrigin
             }

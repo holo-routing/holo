@@ -13,7 +13,7 @@ use std::time::Duration;
 use arbitrary::Arbitrary;
 use chrono::{DateTime, Utc};
 use holo_protocol::InstanceChannelsTx;
-use holo_utils::bgp::{RouteType, WellKnownCommunities};
+use holo_utils::bgp::{AfiSafi, RouteType, WellKnownCommunities};
 use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::socket::{TTL_MAX, TcpConnInfo, TcpStream, TransportStream};
 use holo_utils::task::{IntervalTask, Task, TimeoutTask};
@@ -49,6 +49,7 @@ use crate::packet::message::{
     Capability, DecodeCxt, EncodeCxt, KeepaliveMsg, Message,
     NegotiatedCapability, NotificationMsg, OpenMsg, RouteRefreshMsg,
 };
+use crate::prefix_limit::PrefixLimitState;
 use crate::rib::{BestRoute, Rib, RouteOrigin};
 #[cfg(feature = "testing")]
 use crate::tasks::messages::ProtocolOutputMsg;
@@ -90,6 +91,9 @@ pub struct Neighbor {
     pub last_established: Option<DateTime<Utc>>,
     pub statistics: NeighborStatistics,
     pub tasks: NeighborTasks,
+    pub prefix_limits: BTreeMap<Option<AfiSafi>, PrefixLimitState>,
+    pub prefix_limit_idle: bool,
+    pub prefix_limit_restart: Option<tokio::time::Instant>,
     pub update_queues: NeighborUpdateQueues,
     pub msg_txp: Option<UnboundedSender<NbrTxMsg>>,
     pub tls: Option<Arc<NeighborTlsState>>,
@@ -296,6 +300,7 @@ pub mod fsm {
         ConnectRetry,
         Hold,
         AutoStart,
+        PrefixLimitRestart,
     }
 }
 
@@ -328,6 +333,9 @@ impl Neighbor {
             last_established: None,
             statistics: Default::default(),
             tasks: Default::default(),
+            prefix_limits: Default::default(),
+            prefix_limit_idle: false,
+            prefix_limit_restart: None,
             update_queues: Default::default(),
             msg_txp: None,
             tls: None,
@@ -494,6 +502,21 @@ impl Neighbor {
         instance: &mut InstanceUpView<'_>,
         event: fsm::Event,
     ) {
+        if matches!(event, fsm::Event::Timer(fsm::Timer::PrefixLimitRestart)) {
+            if self.prefix_limit_idle
+                && self.config.enabled
+                && self.prefix_limit_restart.is_some_and(|deadline| {
+                    tokio::time::Instant::now() >= deadline
+                })
+            {
+                self.reset_prefix_limit();
+                self.fsm_event(instance, fsm::Event::Start);
+            }
+            return;
+        }
+        if self.prefix_limit_idle && !matches!(event, fsm::Event::Stop(_)) {
+            return;
+        }
         if self.config.trace_opts.events_resolved {
             Debug::NbrFsmEvent(&self.remote_addr, &event).log();
         }
@@ -733,7 +756,10 @@ impl Neighbor {
             && self.state != next_state
         {
             // Schedule auto-start unless the peer has been manually disabled.
-            if next_state == fsm::State::Idle && self.config.enabled {
+            if next_state == fsm::State::Idle
+                && self.config.enabled
+                && !self.prefix_limit_idle
+            {
                 self.autostart_start(&instance.tx.protocol_input.nbr_timer);
             } else {
                 self.autostart_stop();
@@ -1049,6 +1075,9 @@ impl Neighbor {
         self.capabilities_nego.clear();
         self.clear_routes::<Ipv4Unicast>(rib, &instance_tx.ibus);
         self.clear_routes::<Ipv6Unicast>(rib, &instance_tx.ibus);
+        if !self.prefix_limit_idle {
+            self.prefix_limits.clear();
+        }
         self.tasks = Default::default();
         self.msg_txp = None;
 
@@ -1408,8 +1437,12 @@ impl Neighbor {
         seconds: u16,
         nbr_timerp: &Sender<NbrTimerMsg>,
     ) {
-        let task =
-            tasks::nbr_timer(self, fsm::Timer::Hold, seconds, nbr_timerp);
+        let task = tasks::nbr_timer(
+            self,
+            fsm::Timer::Hold,
+            seconds.into(),
+            nbr_timerp,
+        );
         self.tasks.holdtime = Some(task);
     }
 
@@ -1431,7 +1464,7 @@ impl Neighbor {
         let task = tasks::nbr_timer(
             self,
             fsm::Timer::ConnectRetry,
-            self.config.timers.connect_retry_interval,
+            self.config.timers.connect_retry_interval.into(),
             nbr_timerp,
         );
         self.tasks.connect_retry = Some(task);
@@ -1566,6 +1599,15 @@ impl Neighbor {
         instance: &mut InstanceUpView<'_>,
         clear_type: ClearType,
     ) {
+        if matches!(clear_type, ClearType::Admin | ClearType::Hard)
+            && self.prefix_limit_idle
+        {
+            self.reset_prefix_limit();
+            if self.config.enabled {
+                self.fsm_event(instance, fsm::Event::Start);
+            }
+            return;
+        }
         match clear_type {
             ClearType::Admin => {
                 // Close the session with the "Administrative Reset" subcode.

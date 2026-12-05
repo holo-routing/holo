@@ -1108,3 +1108,33 @@ fn afi_safi_tuple(afi: Afi, safi: Safi) -> Option<AfiSafi> {
         _ => None,
     }
 }
+
+impl<'a> YangContainer<'a, Instance> for bgp::neighbors::neighbor::prefix_limit::PrefixLimit {
+    type ParentListEntry = &'a Neighbor;
+
+    fn new(_instance: &'a Instance, nbr: &Self::ParentListEntry) -> Option<Self> {
+        Some(Self {
+            prefix_limit_exceeded: Some(nbr.prefix_limits.get(&None)?.exceeded),
+        })
+    }
+}
+
+impl<'a> YangContainer<'a, Instance> for bgp::neighbors::neighbor::afi_safis::afi_safi::ipv4_unicast::prefix_limit::PrefixLimit {
+    type ParentListEntry = (&'a Neighbor, AfiSafi);
+
+    fn new(_instance: &'a Instance, (nbr, _): &Self::ParentListEntry) -> Option<Self> {
+        Some(Self {
+            prefix_limit_exceeded: Some(nbr.prefix_limits.get(&Some(AfiSafi::Ipv4Unicast))?.exceeded),
+        })
+    }
+}
+
+impl<'a> YangContainer<'a, Instance> for bgp::neighbors::neighbor::afi_safis::afi_safi::ipv6_unicast::prefix_limit::PrefixLimit {
+    type ParentListEntry = (&'a Neighbor, AfiSafi);
+
+    fn new(_instance: &'a Instance, (nbr, _): &Self::ParentListEntry) -> Option<Self> {
+        Some(Self {
+            prefix_limit_exceeded: Some(nbr.prefix_limits.get(&Some(AfiSafi::Ipv6Unicast))?.exceeded),
+        })
+    }
+}

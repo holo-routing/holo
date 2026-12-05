@@ -133,14 +133,14 @@ static LEAF_TYPES: &[(&str, TypeSpec)] = &[
     (
         "/ietf-routing:routing/control-plane-protocols/control-plane-protocol/ietf-bgp:bgp/global/afi-safis/afi-safi/ipv4-unicast/prefix-limit/idle-time",
         TypeSpec {
-            rust_type: "u32",
+            rust_type: "PrefixLimitIdleTime",
             copy_semantics: true,
         },
     ),
     (
         "/ietf-routing:routing/control-plane-protocols/control-plane-protocol/ietf-bgp:bgp/global/afi-safis/afi-safi/ipv6-unicast/prefix-limit/idle-time",
         TypeSpec {
-            rust_type: "u32",
+            rust_type: "PrefixLimitIdleTime",
             copy_semantics: true,
         },
     ),
@@ -154,7 +154,7 @@ static LEAF_TYPES: &[(&str, TypeSpec)] = &[
     (
         "/ietf-routing:routing/control-plane-protocols/control-plane-protocol/ietf-bgp:bgp/neighbors/neighbor/prefix-limit/idle-time",
         TypeSpec {
-            rust_type: "u32",
+            rust_type: "PrefixLimitIdleTime",
             copy_semantics: true,
         },
     ),
@@ -168,14 +168,14 @@ static LEAF_TYPES: &[(&str, TypeSpec)] = &[
     (
         "/ietf-routing:routing/control-plane-protocols/control-plane-protocol/ietf-bgp:bgp/neighbors/neighbor/afi-safis/afi-safi/ipv4-unicast/prefix-limit/idle-time",
         TypeSpec {
-            rust_type: "u32",
+            rust_type: "PrefixLimitIdleTime",
             copy_semantics: true,
         },
     ),
     (
         "/ietf-routing:routing/control-plane-protocols/control-plane-protocol/ietf-bgp:bgp/neighbors/neighbor/afi-safis/afi-safi/ipv6-unicast/prefix-limit/idle-time",
         TypeSpec {
-            rust_type: "u32",
+            rust_type: "PrefixLimitIdleTime",
             copy_semantics: true,
         },
     ),

@@ -92,6 +92,7 @@ static UPDATE2: Lazy<(Vec<u8>, Message)> = Lazy::new(|| {
                 ],
             }),
             attrs: Some(Attrs {
+                blackhole: false,
                 base: BaseAttrs {
                     origin: Origin::Igp,
                     as_path: AsPath {
@@ -226,4 +227,15 @@ fn test_encode_mp_unreach_only_update() {
         .expect("Buffer doesn't contain a full BGP message");
     let decoded = Message::decode(&bytes[0..msg_size], &decode_cxt).unwrap();
     assert_eq!(decoded, msg);
+}
+
+#[test]
+fn blackhole_disposition_does_not_change_update_encoding() {
+    let (ref bytes, ref msg) = *UPDATE2;
+    let mut blackhole = msg.clone();
+    let Message::Update(update) = &mut blackhole else {
+        unreachable!()
+    };
+    update.attrs.as_mut().unwrap().blackhole = true;
+    test_encode_msg(bytes, &blackhole);
 }

@@ -1,0 +1,34 @@
+module holo-bgp-policy {
+  yang-version 1.1;
+  namespace "http://holo-routing.org/yang/holo-bgp-policy";
+  prefix holo-bgp-policy;
+
+  import ietf-routing-policy {
+    prefix rpol;
+  }
+
+  import ietf-bgp-policy {
+    prefix bp;
+  }
+
+  organization
+    "Holo Routing Stack";
+
+  description
+    "This module augments BGP routing policy actions.";
+
+  augment "/rpol:routing-policy/rpol:policy-definitions/"
+        + "rpol:policy-definition/rpol:statements/rpol:statement/"
+        + "rpol:actions/bp:bgp-actions" {
+    description
+      "Local forwarding actions for BGP routes.";
+
+    leaf set-blackhole {
+      type boolean;
+      description
+        "Set whether routes installed by BGP discard traffic locally.
+         This action applies to import policies only. It does not
+         change the BGP next-hop attribute advertised to peers.";
+    }
+  }
+}

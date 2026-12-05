@@ -34,6 +34,9 @@ pub const AS_TRANS: u16 = 23456;
 #[skip_serializing_none]
 #[derive(Deserialize, Serialize)]
 pub struct Attrs {
+    // Local forwarding disposition, never encoded as a BGP path attribute.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blackhole: bool,
     pub base: BaseAttrs,
     pub comm: Option<Comms>,
     pub ext_comm: Option<ExtComms>,
@@ -496,6 +499,7 @@ impl Attrs {
             && (nexthop.is_some() || !nlri_present)
         {
             attrs = Some(Attrs {
+                blackhole: false,
                 base: BaseAttrs {
                     origin,
                     as_path,

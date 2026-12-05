@@ -24,5 +24,8 @@ yang5 = { workspace = true, features = ["bundled"] }
 holo-northbound = { path = "../holo-northbound", features = ["policy"] }
 holo-yang = { path = "../holo-yang" }
 
+[dev-dependencies]
+yang5 = { workspace = true, features = ["bundled"] }
+
 [lints]
 workspace = true

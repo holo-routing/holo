@@ -104,6 +104,7 @@ static UPDATE2: Lazy<(Vec<u8>, Message)> = Lazy::new(|| {
                     as4_path: None,
                     nexthop: None,
                     ll_nexthop: None,
+                    nexthop_special: None,
                     med: Some(500),
                     local_pref: Some(500),
                     aggregator: Some(Aggregator {

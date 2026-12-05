@@ -82,6 +82,33 @@ module holo-bgp {
   }
 
   /*
+   * Types.
+   */
+
+  typedef special-next-hop-type {
+    type enumeration {
+      enum blackhole {
+        description
+          "Silently discard the packet.";
+      }
+      enum unreachable {
+        description
+          "Discard the packet and notify the sender with an error
+           message indicating that the destination host is
+           unreachable.";
+      }
+      enum prohibit {
+        description
+          "Discard the packet and notify the sender with an error
+           message indicating that the communication is
+           administratively prohibited.";
+      }
+    }
+    description
+      "Options for special next hops.";
+  }
+
+  /*
    * Augmentations.
    */
 
@@ -250,6 +277,17 @@ module holo-bgp {
            derived from the 'control-plane-protocol'
            base identity.";
       }
+    }
+  }
+
+  augment "/rt:routing/rt:control-plane-protocols/"
+        + "rt:control-plane-protocol/bgp:bgp/bgp:rib/bgp:attr-sets/"
+        + "bgp:attr-set/bgp:attributes" {
+    leaf special-next-hop {
+      type special-next-hop-type;
+      description
+        "Special next hop set by an import policy. It only affects
+         local forwarding, and isn't advertised to neighbors.";
     }
   }
 }

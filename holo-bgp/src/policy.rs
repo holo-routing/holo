@@ -194,6 +194,7 @@ fn process_policies<'a>(
 
             process_stmt_action(
                 &prefix,
+                rpinfo.origin,
                 &mut rpinfo.to_mut().attrs,
                 action,
                 policy_type,
@@ -380,6 +381,7 @@ fn process_stmt_condition(
 // route's attributes accordingly.
 fn process_stmt_action(
     prefix: &IpNetwork,
+    origin: RouteOrigin,
     attrs: &mut Attrs,
     action: &PolicyAction,
     policy_type: PolicyType,
@@ -439,6 +441,24 @@ fn process_stmt_action(
                         // the source address of the session at transmission
                         // time.
                         attrs.base.nexthop = None;
+                    }
+                    BgpNexthop::Special(special) => {
+                        // Ignore the action in the export direction, as
+                        // discarding traffic is a local decision that can't
+                        // be advertised, and for redistributed routes, which
+                        // BGP doesn't install.
+                        if policy_type == PolicyType::Export
+                            || origin.is_local()
+                        {
+                            return;
+                        }
+
+                        // The next hop, and the link-local next hop if any,
+                        // are left unchanged, as they're still the ones
+                        // advertised to peers, and a later statement can
+                        // still set them.
+                        attrs.base.nexthop_special = Some(*special);
+                        return;
                     }
                 }
 

@@ -386,6 +386,7 @@ impl<'a> YangContainer<'a, Instance> for bgp::rib::attr_sets::attr_set::attribut
             origin: Some(attr_set.value.origin),
             next_hop: attr_set.value.nexthop,
             link_local_next_hop: attr_set.value.ll_nexthop,
+            special_next_hop: attr_set.value.nexthop_special,
             med: attr_set.value.med,
             local_pref: attr_set.value.local_pref,
             atomic_aggregate: attr_set.value.atomic_aggregate.map(|_| true),

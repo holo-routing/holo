@@ -209,27 +209,27 @@
               "attr-sets": {
                 "attr-set": [
                   {
-                    "index": "9414355416643581871",
+                    "index": "6200596107836267356",
                     "attributes": {
                       "origin": "incomplete"
                     }
                   },
                   {
-                    "index": "18381351201859710592",
+                    "index": "8216634112974570079",
                     "attributes": {
                       "origin": "incomplete",
                       "next-hop": "10.0.1.2"
                     }
                   },
                   {
-                    "index": "12273861416876168840",
+                    "index": "18275320575665810395",
                     "attributes": {
                       "origin": "incomplete",
                       "next-hop": "10.0.4.2"
                     }
                   },
                   {
-                    "index": "15902982178861836702",
+                    "index": "5996103616107901672",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -246,7 +246,7 @@
                     }
                   },
                   {
-                    "index": "9747381817385427321",
+                    "index": "1503921519461458970",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -263,7 +263,7 @@
                     }
                   },
                   {
-                    "index": "457186069229340191",
+                    "index": "5445539378961191887",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -281,7 +281,7 @@
                     }
                   },
                   {
-                    "index": "8536774469200294020",
+                    "index": "2082853203447620475",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -299,7 +299,7 @@
                     }
                   },
                   {
-                    "index": "1614096679873327732",
+                    "index": "5700026970504169194",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -318,7 +318,7 @@
                     }
                   },
                   {
-                    "index": "7152509428696845650",
+                    "index": "356525660670840270",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -336,7 +336,7 @@
                     }
                   },
                   {
-                    "index": "16747218695148424323",
+                    "index": "3364756485600938631",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -354,7 +354,7 @@
                     }
                   },
                   {
-                    "index": "329809458318523839",
+                    "index": "10494747784945185050",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -371,7 +371,7 @@
                     }
                   },
                   {
-                    "index": "8302881705134891850",
+                    "index": "14982713906923859321",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -388,7 +388,7 @@
                     }
                   },
                   {
-                    "index": "9056187799355892526",
+                    "index": "5129971352120559441",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -406,7 +406,7 @@
                     }
                   },
                   {
-                    "index": "2791899462403584195",
+                    "index": "6915472289097526360",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -424,7 +424,7 @@
                     }
                   },
                   {
-                    "index": "10376110068351155344",
+                    "index": "856933217065598028",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -443,7 +443,7 @@
                     }
                   },
                   {
-                    "index": "11103110546379267608",
+                    "index": "3289715982473788891",
                     "attributes": {
                       "origin": "incomplete",
                       "as-path": {
@@ -475,37 +475,37 @@
                               "prefix": "1.1.1.1/32",
                               "origin": "10.0.1.1",
                               "path-id": 0,
-                              "attr-index": "15902982178861836702"
+                              "attr-index": "5996103616107901672"
                             },
                             {
                               "prefix": "2.2.2.2/32",
                               "origin": "ietf-routing:direct",
                               "path-id": 0,
-                              "attr-index": "9414355416643581871"
+                              "attr-index": "6200596107836267356"
                             },
                             {
                               "prefix": "3.3.3.3/32",
                               "origin": "10.0.4.3",
                               "path-id": 0,
-                              "attr-index": "8302881705134891850"
+                              "attr-index": "14982713906923859321"
                             },
                             {
                               "prefix": "4.4.4.4/32",
                               "origin": "10.0.1.1",
                               "path-id": 0,
-                              "attr-index": "457186069229340191"
+                              "attr-index": "5445539378961191887"
                             },
                             {
                               "prefix": "5.5.5.5/32",
                               "origin": "10.0.1.1",
                               "path-id": 0,
-                              "attr-index": "7152509428696845650"
+                              "attr-index": "356525660670840270"
                             },
                             {
                               "prefix": "6.6.6.6/32",
                               "origin": "10.0.4.3",
                               "path-id": 0,
-                              "attr-index": "2791899462403584195"
+                              "attr-index": "6915472289097526360"
                             }
                           ]
                         }
@@ -520,25 +520,25 @@
                                   {
                                     "prefix": "1.1.1.1/32",
                                     "path-id": 0,
-                                    "attr-index": "15902982178861836702",
+                                    "attr-index": "5996103616107901672",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "4.4.4.4/32",
                                     "path-id": 0,
-                                    "attr-index": "457186069229340191",
+                                    "attr-index": "5445539378961191887",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "5.5.5.5/32",
                                     "path-id": 0,
-                                    "attr-index": "7152509428696845650",
+                                    "attr-index": "356525660670840270",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "6.6.6.6/32",
                                     "path-id": 0,
-                                    "attr-index": "1614096679873327732",
+                                    "attr-index": "5700026970504169194",
                                     "eligible-route": true
                                   }
                                 ]
@@ -550,25 +550,25 @@
                                   {
                                     "prefix": "1.1.1.1/32",
                                     "path-id": 0,
-                                    "attr-index": "15902982178861836702",
+                                    "attr-index": "5996103616107901672",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "4.4.4.4/32",
                                     "path-id": 0,
-                                    "attr-index": "457186069229340191",
+                                    "attr-index": "5445539378961191887",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "5.5.5.5/32",
                                     "path-id": 0,
-                                    "attr-index": "7152509428696845650",
+                                    "attr-index": "356525660670840270",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "6.6.6.6/32",
                                     "path-id": 0,
-                                    "attr-index": "1614096679873327732",
+                                    "attr-index": "5700026970504169194",
                                     "eligible-route": true,
                                     "reject-reason": "iana-bgp-rib-types:as-path-longer"
                                   }
@@ -581,19 +581,19 @@
                                   {
                                     "prefix": "2.2.2.2/32",
                                     "path-id": 0,
-                                    "attr-index": "18381351201859710592",
+                                    "attr-index": "8216634112974570079",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "3.3.3.3/32",
                                     "path-id": 0,
-                                    "attr-index": "329809458318523839",
+                                    "attr-index": "10494747784945185050",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "6.6.6.6/32",
                                     "path-id": 0,
-                                    "attr-index": "9056187799355892526",
+                                    "attr-index": "5129971352120559441",
                                     "eligible-route": true
                                   }
                                 ]
@@ -605,19 +605,19 @@
                                   {
                                     "prefix": "2.2.2.2/32",
                                     "path-id": 0,
-                                    "attr-index": "18381351201859710592",
+                                    "attr-index": "8216634112974570079",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "3.3.3.3/32",
                                     "path-id": 0,
-                                    "attr-index": "329809458318523839",
+                                    "attr-index": "10494747784945185050",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "6.6.6.6/32",
                                     "path-id": 0,
-                                    "attr-index": "9056187799355892526",
+                                    "attr-index": "5129971352120559441",
                                     "eligible-route": true
                                   }
                                 ]
@@ -632,25 +632,25 @@
                                   {
                                     "prefix": "3.3.3.3/32",
                                     "path-id": 0,
-                                    "attr-index": "8302881705134891850",
+                                    "attr-index": "14982713906923859321",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "4.4.4.4/32",
                                     "path-id": 0,
-                                    "attr-index": "10376110068351155344",
+                                    "attr-index": "856933217065598028",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "5.5.5.5/32",
                                     "path-id": 0,
-                                    "attr-index": "11103110546379267608",
+                                    "attr-index": "3289715982473788891",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "6.6.6.6/32",
                                     "path-id": 0,
-                                    "attr-index": "2791899462403584195",
+                                    "attr-index": "6915472289097526360",
                                     "eligible-route": true
                                   }
                                 ]
@@ -662,27 +662,27 @@
                                   {
                                     "prefix": "3.3.3.3/32",
                                     "path-id": 0,
-                                    "attr-index": "8302881705134891850",
+                                    "attr-index": "14982713906923859321",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "4.4.4.4/32",
                                     "path-id": 0,
-                                    "attr-index": "10376110068351155344",
+                                    "attr-index": "856933217065598028",
                                     "eligible-route": true,
                                     "reject-reason": "iana-bgp-rib-types:as-path-longer"
                                   },
                                   {
                                     "prefix": "5.5.5.5/32",
                                     "path-id": 0,
-                                    "attr-index": "11103110546379267608",
+                                    "attr-index": "3289715982473788891",
                                     "eligible-route": true,
                                     "reject-reason": "iana-bgp-rib-types:as-path-longer"
                                   },
                                   {
                                     "prefix": "6.6.6.6/32",
                                     "path-id": 0,
-                                    "attr-index": "2791899462403584195",
+                                    "attr-index": "6915472289097526360",
                                     "eligible-route": true
                                   }
                                 ]
@@ -694,25 +694,25 @@
                                   {
                                     "prefix": "1.1.1.1/32",
                                     "path-id": 0,
-                                    "attr-index": "9747381817385427321",
+                                    "attr-index": "1503921519461458970",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "2.2.2.2/32",
                                     "path-id": 0,
-                                    "attr-index": "12273861416876168840",
+                                    "attr-index": "18275320575665810395",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "4.4.4.4/32",
                                     "path-id": 0,
-                                    "attr-index": "8536774469200294020",
+                                    "attr-index": "2082853203447620475",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "5.5.5.5/32",
                                     "path-id": 0,
-                                    "attr-index": "16747218695148424323",
+                                    "attr-index": "3364756485600938631",
                                     "eligible-route": true
                                   }
                                 ]
@@ -724,25 +724,25 @@
                                   {
                                     "prefix": "1.1.1.1/32",
                                     "path-id": 0,
-                                    "attr-index": "9747381817385427321",
+                                    "attr-index": "1503921519461458970",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "2.2.2.2/32",
                                     "path-id": 0,
-                                    "attr-index": "12273861416876168840",
+                                    "attr-index": "18275320575665810395",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "4.4.4.4/32",
                                     "path-id": 0,
-                                    "attr-index": "8536774469200294020",
+                                    "attr-index": "2082853203447620475",
                                     "eligible-route": true
                                   },
                                   {
                                     "prefix": "5.5.5.5/32",
                                     "path-id": 0,
-                                    "attr-index": "16747218695148424323",
+                                    "attr-index": "3364756485600938631",
                                     "eligible-route": true
                                   }
                                 ]

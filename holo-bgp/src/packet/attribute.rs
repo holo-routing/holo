@@ -11,6 +11,7 @@ use bitflags::bitflags;
 use derive_new::new;
 use holo_utils::bytes::{Bytes, BytesMut};
 use holo_utils::ip::{Ipv4AddrExt, Ipv6AddrExt};
+use holo_utils::southbound::NexthopSpecial;
 use num_derive::{FromPrimitive, ToPrimitive};
 use num_traits::FromPrimitive;
 use serde::{Deserialize, Serialize};
@@ -51,6 +52,8 @@ pub struct BaseAttrs {
     pub as4_path: Option<AsPath>,
     pub nexthop: Option<IpAddr>,
     pub ll_nexthop: Option<Ipv6Addr>,
+    // Set by import policies to discard traffic locally. Never advertised.
+    pub nexthop_special: Option<NexthopSpecial>,
     pub med: Option<u32>,
     pub local_pref: Option<u32>,
     pub aggregator: Option<Aggregator>,
@@ -502,6 +505,7 @@ impl Attrs {
                     as4_path,
                     nexthop: None,
                     ll_nexthop: None,
+                    nexthop_special: None,
                     med,
                     local_pref,
                     aggregator,

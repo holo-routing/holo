@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::bgp::{self, AfiSafi, Comm, ExtComm, Extv6Comm, LargeComm, Origin};
 use crate::ip::AddressFamily;
 use crate::protocol::Protocol;
+use crate::southbound::NexthopSpecial;
 
 // Type aliases.
 pub type Policies = BTreeMap<String, Arc<Policy>>;
@@ -416,6 +417,7 @@ pub enum BgpEqOperator {
 pub enum BgpNexthop {
     Addr(IpAddr),
     NexthopSelf,
+    Special(NexthopSpecial),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -642,7 +644,9 @@ impl TryFromYang for BgpNexthop {
     fn try_from_yang(value: &str) -> Option<BgpNexthop> {
         match value {
             "self" => Some(BgpNexthop::NexthopSelf),
-            value => value.parse().ok().map(BgpNexthop::Addr),
+            value => NexthopSpecial::try_from_yang(value)
+                .map(BgpNexthop::Special)
+                .or_else(|| value.parse().ok().map(BgpNexthop::Addr)),
         }
     }
 }

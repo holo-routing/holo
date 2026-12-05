@@ -43,6 +43,7 @@ pub enum Event {
     NeighborUpdateAuth(IpAddr),
     NeighborUpdateAfiSafi(IpAddr),
     AfiSafiUpdate,
+    PrefixLimitUpdate,
     RedistributeIbusSub(Protocol, AddressFamily),
     RedistributeDelete(Protocol, AddressFamily, AfiSafi),
     UpdateTraceOptions,
@@ -195,12 +196,18 @@ pub struct RouteSelectionCfg {
     pub enable_med: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct PrefixLimitCfg {
     pub max_prefixes: Option<u32>,
     pub warning_threshold_pct: Option<u8>,
     pub teardown: bool,
-    pub idle_time: Option<u32>,
+    pub idle_time: Option<PrefixLimitIdleTime>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PrefixLimitIdleTime {
+    Seconds(u32),
+    Forever,
 }
 
 #[derive(Debug, Default)]
@@ -416,6 +423,7 @@ fn apply_afi_safi(instance: &mut Instance, afi_safi: AfiSafi, change: GlobalAfiS
             event_queue.insert(Event::AfiSafiUpdate);
         }
         GlobalAfiSafiChange::Delete => {
+            event_queue.insert(Event::PrefixLimitUpdate);
             instance.config.afi_safi.remove(&afi_safi);
             event_queue.insert(Event::AfiSafiUpdate);
         }
@@ -477,15 +485,19 @@ fn apply_afi_safi(instance: &mut Instance, afi_safi: AfiSafi, change: GlobalAfiS
                 }
                 GlobalAfiSafiEntryChange::Ipv4UnicastPrefixLimitMaxPrefixes(max) | GlobalAfiSafiEntryChange::Ipv6UnicastPrefixLimitMaxPrefixes(max) => {
                     afi_safi_cfg.prefix_limit.max_prefixes = max;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 GlobalAfiSafiEntryChange::Ipv4UnicastPrefixLimitWarningThresholdPct(threshold) | GlobalAfiSafiEntryChange::Ipv6UnicastPrefixLimitWarningThresholdPct(threshold) => {
                     afi_safi_cfg.prefix_limit.warning_threshold_pct = threshold;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 GlobalAfiSafiEntryChange::Ipv4UnicastPrefixLimitTeardown(teardown) | GlobalAfiSafiEntryChange::Ipv6UnicastPrefixLimitTeardown(teardown) => {
                     afi_safi_cfg.prefix_limit.teardown = teardown;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 GlobalAfiSafiEntryChange::Ipv4UnicastPrefixLimitIdleTime(idle_time) | GlobalAfiSafiEntryChange::Ipv6UnicastPrefixLimitIdleTime(idle_time) => {
                     afi_safi_cfg.prefix_limit.idle_time = idle_time;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 GlobalAfiSafiEntryChange::Ipv4UnicastSendDefaultRoute(send) | GlobalAfiSafiEntryChange::Ipv6UnicastSendDefaultRoute(send) => {
                     afi_safi_cfg.send_default_route = send;
@@ -708,15 +720,19 @@ fn apply_neighbor(instance: &mut Instance, nbr_addr: IpAddr, change: NeighborCha
                 }
                 NeighborEntryChange::PrefixLimitMaxPrefixes(max) => {
                     nbr.config.prefix_limit.max_prefixes = max;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 NeighborEntryChange::PrefixLimitWarningThresholdPct(threshold) => {
                     nbr.config.prefix_limit.warning_threshold_pct = threshold;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 NeighborEntryChange::PrefixLimitTeardown(teardown) => {
                     nbr.config.prefix_limit.teardown = teardown;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 NeighborEntryChange::PrefixLimitIdleTime(idle_time) => {
                     nbr.config.prefix_limit.idle_time = idle_time;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 NeighborEntryChange::AfiSafi(keys, change) => {
                     apply_neighbor_afi_safi(nbr, keys.name, change, event_queue)?;
@@ -738,6 +754,7 @@ fn apply_neighbor_afi_safi(nbr: &mut Neighbor, afi_safi: AfiSafi, change: Neighb
             event_queue.insert(Event::NeighborUpdateAfiSafi(nbr.remote_addr));
         }
         NeighborAfiSafiChange::Delete => {
+            event_queue.insert(Event::PrefixLimitUpdate);
             nbr.config.afi_safi.remove(&afi_safi);
             event_queue.insert(Event::NeighborUpdateAfiSafi(nbr.remote_addr));
         }
@@ -772,15 +789,19 @@ fn apply_neighbor_afi_safi(nbr: &mut Neighbor, afi_safi: AfiSafi, change: Neighb
                 }
                 NeighborAfiSafiEntryChange::Ipv4UnicastPrefixLimitMaxPrefixes(max) | NeighborAfiSafiEntryChange::Ipv6UnicastPrefixLimitMaxPrefixes(max) => {
                     afi_safi_cfg.prefix_limit.max_prefixes = max;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 NeighborAfiSafiEntryChange::Ipv4UnicastPrefixLimitWarningThresholdPct(threshold) | NeighborAfiSafiEntryChange::Ipv6UnicastPrefixLimitWarningThresholdPct(threshold) => {
                     afi_safi_cfg.prefix_limit.warning_threshold_pct = threshold;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 NeighborAfiSafiEntryChange::Ipv4UnicastPrefixLimitTeardown(teardown) | NeighborAfiSafiEntryChange::Ipv6UnicastPrefixLimitTeardown(teardown) => {
                     afi_safi_cfg.prefix_limit.teardown = teardown;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 NeighborAfiSafiEntryChange::Ipv4UnicastPrefixLimitIdleTime(idle_time) | NeighborAfiSafiEntryChange::Ipv6UnicastPrefixLimitIdleTime(idle_time) => {
                     afi_safi_cfg.prefix_limit.idle_time = idle_time;
+                    event_queue.insert(Event::PrefixLimitUpdate);
                 }
                 NeighborAfiSafiEntryChange::Ipv4UnicastSendDefaultRoute(send) | NeighborAfiSafiEntryChange::Ipv6UnicastSendDefaultRoute(send) => {
                     afi_safi_cfg.send_default_route = send;
@@ -865,6 +886,7 @@ fn process_event(instance: &mut Instance, event: Event) {
             if nbr.config.enabled {
                 nbr.fsm_event(&mut instance, fsm::Event::Start);
             } else {
+                nbr.reset_prefix_limit();
                 let error_code = ErrorCode::Cease;
                 let error_subcode = CeaseSubcode::AdministrativeShutdown;
                 let msg = NotificationMsg::new(error_code, error_subcode);
@@ -932,6 +954,16 @@ fn process_event(instance: &mut Instance, event: Event) {
 
             for nbr in neighbors.values_mut() {
                 afi_safi_update(nbr, &mut instance);
+            }
+        }
+        Event::PrefixLimitUpdate => {
+            let Some((mut instance, neighbors)) = instance.as_up() else {
+                return;
+            };
+            for nbr in neighbors.values_mut().filter(|nbr| nbr.state == fsm::State::Established) {
+                if let Err(exceeded) = nbr.check_prefix_limits(instance.config, &instance.state.rib) {
+                    nbr.stop_prefix_limit(&mut instance, exceeded);
+                }
             }
         }
         Event::RedistributeIbusSub(protocol, af) => {
@@ -1321,3 +1353,6 @@ impl Default for TraceOptionPacketType {
         }
     }
 }
+
+#[cfg(test)]
+mod prefix_limit_tests;

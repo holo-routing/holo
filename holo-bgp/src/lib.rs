@@ -20,5 +20,6 @@ pub mod network;
 pub mod northbound;
 pub mod packet;
 pub mod policy;
+pub mod prefix_limit;
 pub mod rib;
 pub mod tasks;

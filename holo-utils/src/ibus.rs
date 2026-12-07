@@ -25,7 +25,7 @@ use crate::policy::{MatchSets, Policy};
 use crate::protocol::Protocol;
 use crate::southbound::{
     AddressMsg, BierNbrInstallMsg, BierNbrUninstallMsg, InterfaceUpdateMsg,
-    LabelInstallMsg, LabelUninstallMsg, RouteKeyMsg, RouteMsg,
+    LabelInstallMsg, LabelUninstallMsg, RouteKeyMsg, RouteMsg, VrfUpdateMsg,
 };
 use crate::sr::{MsdType, SrCfg, SrCfgEvent};
 
@@ -152,6 +152,17 @@ pub enum IbusMsg {
     InterfaceUpd(InterfaceUpdateMsg),
     /// Interface delete notification.
     InterfaceDel(String),
+    /// Request a subscription to VRF update notifications.
+    ///
+    /// The subscriber may filter updates by a specific VRF
+    /// family.
+    VrfSub { vrfname: Option<String> },
+    /// Cancel a previously requested subscription to VRF updates.
+    VrfUnsub { vrfname: Option<String> },
+    /// VRF update notification.
+    VrfUpd(VrfUpdateMsg),
+    /// VRF delete notification.
+    VrfDel(String),
     /// Interface address addition notification.
     InterfaceAddressAdd(AddressMsg),
     /// Interface address delete notification.
@@ -302,6 +313,16 @@ impl IbusChannelsTx {
     /// Sends an [`IbusMsg::InterfaceUnsub`] message to `holo-interface`.
     pub fn interface_unsub(&self, ifname: Option<String>) {
         self.interface.send(IbusMsg::InterfaceUnsub { ifname });
+    }
+
+    /// Sends an [`IbusMsg::VrfSub`] message to `holo-interface`.
+    pub fn vrf_sub(&self, vrfname: Option<String>) {
+        self.interface.send(IbusMsg::VrfSub { vrfname });
+    }
+
+    /// Sends an [`IbusMsg::VrfUnsub`] message to `holo-interface`.
+    pub fn vrf_unsub(&self, vrfname: Option<String>) {
+        self.interface.send(IbusMsg::VrfUnsub { vrfname });
     }
 
     /// Sends an [`IbusMsg::InterfaceIpAddRequest`] message to `holo-interface`.

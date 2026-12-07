@@ -182,6 +182,8 @@ pub static YANG_EMBEDDED_MODULES: Lazy<EmbeddedModules> = Lazy::new(|| {
             include_str!("../modules/augmentations/holo-rip.yang"),
         EmbeddedModuleKey::new("holo-routing", None, None, None) =>
             include_str!("../modules/augmentations/holo-routing.yang"),
+        EmbeddedModuleKey::new("holo-vrf", None, None, None) =>
+            include_str!("../modules/augmentations/holo-vrf.yang"),
         EmbeddedModuleKey::new("holo-vrrp", None, None, None) =>
             include_str!("../modules/augmentations/holo-vrrp.yang"),
         // IETF Holo deviations
@@ -283,6 +285,7 @@ pub mod implemented_modules {
         "ietf-if-vlan-encapsulation",
         "ietf-interfaces",
         "ietf-ip",
+        "holo-vrf",
     ];
     pub const ISIS: &[&str] = &[
         // IETF modules

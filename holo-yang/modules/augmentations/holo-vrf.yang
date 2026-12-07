@@ -1,0 +1,28 @@
+module holo-vrf {
+  yang-version 1.1;
+  namespace "http://holo-routing.org/yang/holo-vrf";
+  prefix holo-vrf;
+
+  organization
+    "Holo Routing Stack";
+
+  description
+    "This module defines add statements related to the configuration of VRFs.";
+
+  container vrfs {
+    description
+      "VRFs configuration.";
+
+    list vrf {
+      key name;
+      description
+        "The list of VRFs exposed to Holo";
+
+      leaf name {
+        description
+          "Name of the VRF";
+        type string;
+      }
+    }
+  }
+}

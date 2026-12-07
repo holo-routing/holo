@@ -12,7 +12,7 @@ use holo_utils::ibus::{
 };
 use holo_utils::ip::{AddressFamily, IpNetworkKind, JointPrefixMapExt};
 use holo_utils::protocol::Protocol;
-use holo_utils::southbound::{InterfaceFlags, RouteKeyMsg, RouteMsg};
+use holo_utils::southbound::{InterfaceFlags, RibId, RouteKeyMsg, RouteMsg};
 use ipnetwork::IpNetwork;
 
 use crate::northbound::configuration;
@@ -92,11 +92,11 @@ pub(crate) fn process_msg(
         }
         // Nexthop tracking registration.
         IbusMsg::NexthopTrack { addr } => {
-            master.rib.nht_add(client, addr);
+            master.ribs.main_mut().nht_add(client, addr);
         }
         // Nexthop tracking unregistration.
         IbusMsg::NexthopUntrack { addr } => {
-            master.rib.nht_del(client.id, addr);
+            master.ribs.main_mut().nht_del(client.id, addr);
         }
         IbusMsg::PolicyMatchSetsUpd(match_sets) => {
             // Update the local copy of the policy match sets.
@@ -115,19 +115,21 @@ pub(crate) fn process_msg(
         }
         IbusMsg::RouteIpAdd(msg) => {
             // Add route to the RIB.
-            master.rib.ip_route_add(msg, client.id);
+            let rib = master.ribs.rib_mut(msg.rib);
+            rib.ip_route_add(msg, client.id);
         }
         IbusMsg::RouteIpDel(msg) => {
             // Remove route from the RIB.
-            master.rib.ip_route_del(msg);
+            let rib = master.ribs.rib_mut(msg.rib);
+            rib.ip_route_del(msg);
         }
         IbusMsg::RouteMplsAdd(msg) => {
             // Add MPLS route to the LIB.
-            master.rib.mpls_route_add(msg, client.id);
+            master.ribs.main_mut().mpls_route_add(msg, client.id);
         }
         IbusMsg::RouteMplsDel(msg) => {
             // Remove MPLS route from the LIB.
-            master.rib.mpls_route_del(msg);
+            master.ribs.main_mut().mpls_route_del(msg);
         }
         IbusMsg::RouteBierAdd(msg) => {
             master.birt.bier_nbr_add(msg);
@@ -139,12 +141,16 @@ pub(crate) fn process_msg(
             master.birt.entries.clear();
         }
         IbusMsg::RouteRedistributeSub { protocol, af } => {
-            let sub = master.rib.subscriptions.entry(client.id).or_insert(
-                RedistributeSub {
-                    protocols: Default::default(),
-                    tx: client.tx,
-                },
-            );
+            let rib = master.ribs.main_mut();
+
+            let sub =
+                rib.subscriptions
+                    .entry(client.id)
+                    .or_insert(RedistributeSub {
+                        protocols: Default::default(),
+                        tx: client.tx,
+                    });
+
             if matches!(af, None | Some(AddressFamily::Ipv4)) {
                 sub.protocols.insert((AddressFamily::Ipv4, protocol));
             }
@@ -166,19 +172,21 @@ pub(crate) fn process_msg(
                 }
             };
             if af.is_none_or(|af| af == AddressFamily::Ipv4) {
-                for (prefix, routes) in master.rib.ip.ipv4().iter() {
+                for (prefix, routes) in rib.ip.ipv4().iter() {
                     redistribute_prefix(prefix.into(), routes);
                 }
             }
             if af.is_none_or(|af| af == AddressFamily::Ipv6) {
-                for (prefix, routes) in master.rib.ip.ipv6().iter() {
+                for (prefix, routes) in rib.ip.ipv6().iter() {
                     redistribute_prefix(prefix.into(), routes);
                 }
             }
         }
         IbusMsg::RouteRedistributeUnsub { protocol, af } => {
+            let rib = master.ribs.main_mut();
+
             if let hash_map::Entry::Occupied(mut o) =
-                master.rib.subscriptions.entry(client.id)
+                rib.subscriptions.entry(client.id)
             {
                 let sub = o.get_mut();
                 if matches!(af, None | Some(AddressFamily::Ipv4)) {
@@ -215,9 +223,15 @@ pub(crate) fn process_notification_msg(master: &mut Master, msg: IbusMsg) {
                 for addr in iface.addresses.keys() {
                     let prefix = addr.apply_mask();
                     if operative {
-                        master.rib.connected_route_add(prefix, ifindex);
+                        master
+                            .ribs
+                            .main_mut()
+                            .connected_route_add(prefix, ifindex);
                     } else {
-                        master.rib.connected_route_del(prefix, ifindex);
+                        master
+                            .ribs
+                            .main_mut()
+                            .connected_route_del(prefix, ifindex);
                     }
                 }
 
@@ -251,7 +265,10 @@ pub(crate) fn process_notification_msg(master: &mut Master, msg: IbusMsg) {
             // Add connected route to the RIB, if the interface is operative.
             if iface.flags.contains(InterfaceFlags::OPERATIVE) {
                 let prefix = msg.addr.apply_mask();
-                master.rib.connected_route_add(prefix, iface.ifindex);
+                master
+                    .ribs
+                    .main_mut()
+                    .connected_route_add(prefix, iface.ifindex);
             }
         }
         // Interface address delete notification.
@@ -272,7 +289,10 @@ pub(crate) fn process_notification_msg(master: &mut Master, msg: IbusMsg) {
                 .keys()
                 .any(|addr| addr.apply_mask() == prefix)
             {
-                master.rib.connected_route_del(prefix, iface.ifindex);
+                master
+                    .ribs
+                    .main_mut()
+                    .connected_route_del(prefix, iface.ifindex);
             }
         }
         // Nexthop tracking update notification.
@@ -295,12 +315,14 @@ pub(crate) fn process_notification_msg(master: &mut Master, msg: IbusMsg) {
 
 // Cleans up all state associated with a disconnected client.
 pub(crate) fn disconnect(master: &mut Master, id: IbusClientId) {
-    master.rib.subscriptions.remove(&id);
-    master.rib.nht.retain(|_, nhte| {
-        nhte.subscriptions.remove(&id);
-        !nhte.subscriptions.is_empty()
-    });
-    master.rib.route_remove_all_by_owner(id);
+    for rib in master.ribs.iter_mut() {
+        rib.subscriptions.remove(&id);
+        rib.nht.retain(|_, nhte| {
+            nhte.subscriptions.remove(&id);
+            !nhte.subscriptions.is_empty()
+        });
+        rib.route_remove_all_by_owner(id);
+    }
 }
 
 // Requests information about all interfaces addresses.
@@ -331,6 +353,7 @@ pub(crate) fn notify_redistribute_add(
         tag: route.tag,
         opaque_attrs: route.opaque_attrs,
         nexthops: route.nexthops.to_vec(),
+        rib: RibId::Main,
     };
     let msg = IbusMsg::RouteRedistributeAdd(msg);
     send(&sub.tx, msg);
@@ -348,7 +371,11 @@ pub(crate) fn notify_redistribute_del(
         return;
     }
 
-    let msg = RouteKeyMsg { protocol, prefix };
+    let msg = RouteKeyMsg {
+        protocol,
+        prefix,
+        rib: RibId::Main,
+    };
     let msg = IbusMsg::RouteRedistributeDel(msg);
     send(&sub.tx, msg);
 }

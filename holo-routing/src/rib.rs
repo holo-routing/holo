@@ -15,7 +15,7 @@ use holo_utils::ip::{AddressFamily, IpAddrExt, IpNetworkKind};
 use holo_utils::mpls::Label;
 use holo_utils::protocol::Protocol;
 use holo_utils::southbound::{
-    LabelInstallMsg, LabelUninstallMsg, Nexthop, RouteKeyMsg, RouteKind,
+    LabelInstallMsg, LabelUninstallMsg, Nexthop, RibId, RouteKeyMsg, RouteKind,
     RouteMsg, RouteOpaqueAttrs,
 };
 use ipnetwork::IpNetwork;
@@ -28,7 +28,15 @@ use crate::ibus;
 use crate::interface::Interfaces;
 
 #[derive(Debug)]
+pub struct Ribs {
+    main: Rib,
+    ribs: BTreeMap<u32, Rib>,
+    pub update_queue_tx: UnboundedSender<()>,
+}
+
+#[derive(Debug)]
 pub struct Rib {
+    pub id: RibId,
     pub ip: JointPrefixMap<IpNetwork, Vec<Route>>,
     pub mpls: BTreeMap<Label, Route>,
     // FTN (FEC-to-NHLFE map, RFC 3031): by IP prefix, the label of the MPLS
@@ -91,10 +99,52 @@ pub struct RedistributeSub {
     pub tx: IbusSender,
 }
 
+// ===== impl Ribs =====
+
+impl Ribs {
+    pub(crate) fn new(update_queue_tx: UnboundedSender<()>) -> Self {
+        Self {
+            main: Rib::new(RibId::Main, update_queue_tx.clone()),
+            ribs: BTreeMap::new(),
+            update_queue_tx,
+        }
+    }
+
+    pub(crate) fn main(&self) -> &Rib {
+        &self.main
+    }
+
+    pub(crate) fn main_mut(&mut self) -> &mut Rib {
+        &mut self.main
+    }
+
+    #[allow(unused)]
+    pub(crate) fn rib(&self, id: RibId) -> Option<&Rib> {
+        match id {
+            RibId::Main => Some(&self.main),
+            RibId::Specific(id) => self.ribs.get(&id),
+        }
+    }
+
+    pub(crate) fn rib_mut(&mut self, id: RibId) -> &mut Rib {
+        match id {
+            RibId::Main => &mut self.main,
+            RibId::Specific(id) => self.ribs.entry(id).or_insert(Rib::new(
+                RibId::Specific(id),
+                self.update_queue_tx.clone(),
+            )),
+        }
+    }
+
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut Rib> {
+        self.ribs.values_mut()
+    }
+}
+
 // ===== impl Rib =====
 
 impl Rib {
-    pub(crate) fn new(update_queue_tx: UnboundedSender<()>) -> Self {
+    pub(crate) fn new(id: RibId, update_queue_tx: UnboundedSender<()>) -> Self {
         Self {
             ip: Default::default(),
             mpls: Default::default(),
@@ -104,6 +154,7 @@ impl Rib {
             mpls_update_queue: Default::default(),
             update_queue_tx,
             subscriptions: Default::default(),
+            id,
         }
     }
 
@@ -386,7 +437,9 @@ impl Rib {
 
                     // Install the route in the dataplane.
                     if route.protocol != Protocol::DIRECT {
-                        dataplane.ip_route_install(&prefix, route, interfaces);
+                        dataplane.ip_route_install(
+                            &prefix, route, self.id, interfaces,
+                        );
                     }
 
                     // Notify protocol instances about the updated route.
@@ -418,7 +471,11 @@ impl Rib {
                     && best_protocol
                         .is_none_or(|protocol| protocol == Protocol::DIRECT)
                 {
-                    dataplane.ip_route_uninstall(&prefix, old_best_protocol);
+                    dataplane.ip_route_uninstall(
+                        &prefix,
+                        old_best_protocol,
+                        self.id,
+                    );
                 }
 
                 // Notify protocol instances about the deleted route.
@@ -661,7 +718,7 @@ impl Rib {
                 // Connected routes are owned by the kernel.
                 .filter(|route| route.protocol != Protocol::DIRECT)
             {
-                dataplane.ip_route_uninstall(&prefix, route.protocol);
+                dataplane.ip_route_uninstall(&prefix, route.protocol, self.id);
             }
         }
         for (label, route) in &self.mpls {

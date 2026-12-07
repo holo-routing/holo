@@ -122,10 +122,27 @@ pub struct InterfaceUpdateMsg {
 
 #[derive(Clone, Debug)]
 #[derive(Deserialize, Serialize)]
+pub struct VrfUpdateMsg {
+    pub vrfname: String,
+    pub ifindex: Option<u32>,
+    pub table: Option<u32>,
+}
+
+#[derive(Clone, Debug)]
+#[derive(Deserialize, Serialize)]
 pub struct AddressMsg {
     pub ifname: String,
     pub addr: IpNetwork,
     pub flags: AddressFlags,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialOrd, PartialEq, Ord, Eq)]
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum RibId {
+    #[default]
+    Main,
+    Specific(u32),
 }
 
 #[derive(Clone, Debug)]
@@ -141,6 +158,8 @@ pub struct RouteMsg {
     #[serde(skip)]
     pub opaque_attrs: RouteOpaqueAttrs,
     pub nexthops: Vec<Nexthop>,
+    #[serde(default, skip_serializing_if = "RibId::main")]
+    pub rib: RibId,
 }
 
 #[derive(Clone, Debug)]
@@ -148,6 +167,8 @@ pub struct RouteMsg {
 pub struct RouteKeyMsg {
     pub protocol: Protocol,
     pub prefix: IpNetwork,
+    #[serde(default, skip_serializing_if = "RibId::main")]
+    pub rib: RibId,
 }
 
 #[derive(Clone, Debug)]
@@ -225,6 +246,14 @@ impl Nexthop {
         {
             labels1.clone_from(labels2)
         }
+    }
+}
+
+// ===== impl RibId =====
+
+impl RibId {
+    fn main(&self) -> bool {
+        matches!(self, RibId::Main)
     }
 }
 

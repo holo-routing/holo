@@ -16,7 +16,7 @@ use holo_utils::ibus::IbusMsg;
 use holo_utils::ip::{AddressFamily, IpNetworkKind};
 use holo_utils::mpls::LabelRange;
 use holo_utils::protocol::Protocol;
-use holo_utils::southbound::{InterfaceFlags, Nexthop, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs};
+use holo_utils::southbound::{InterfaceFlags, Nexthop, RibId, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs};
 use holo_utils::sr::{PrefixSidAlgo, SidLastHopBehavior, SrCfgEvent, SrCfgPrefixSid};
 use holo_utils::yang::{DataNodeRefExt, DataTreeExt};
 use holo_yang::TryFromYang;
@@ -649,6 +649,7 @@ fn process_event(master: &mut Master, event: Event) {
             let msg = RouteKeyMsg {
                 protocol: Protocol::STATIC,
                 prefix,
+                rib: RibId::Main,
             };
 
             // Send message.
@@ -804,6 +805,7 @@ fn instance_stop(master: &mut Master, protocol: Protocol, name: String) {
                 let msg = RouteKeyMsg {
                     protocol: Protocol::STATIC,
                     prefix,
+                    rib: RibId::Main,
                 };
                 master.ibus_tx.route_ip_del(msg);
             }
@@ -826,7 +828,7 @@ fn static_nexthop_get(master: &Master, nexthop: &StaticRouteNexthop) -> Option<N
     // The RIB resolves the address of a nexthop without an interface. The
     // address is reachable if nexthop tracking found a route to it.
     if let Some(addr) = nexthop.recursive_addr() {
-        let reachable = master.rib.nht.get(&addr).is_some_and(|nhte| nhte.resolution.is_some());
+        let reachable = master.ribs.main().nht.get(&addr).is_some_and(|nhte| nhte.resolution.is_some());
         return reachable.then(|| Nexthop::Recursive {
             addr,
             labels: Default::default(),
@@ -963,6 +965,7 @@ pub(crate) fn static_route_update(master: &Master, prefix: IpNetwork, route: &St
         let msg = RouteKeyMsg {
             protocol: Protocol::STATIC,
             prefix,
+            rib: RibId::Main,
         };
         master.ibus_tx.route_ip_del(msg);
         return;
@@ -978,6 +981,7 @@ pub(crate) fn static_route_update(master: &Master, prefix: IpNetwork, route: &St
         tag: None,
         opaque_attrs: RouteOpaqueAttrs::None,
         nexthops,
+        rib: RibId::Main,
     };
 
     // Send message.

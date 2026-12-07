@@ -11,7 +11,7 @@ mod dataplane;
 mod ibus;
 mod interface;
 pub mod northbound;
-mod rib;
+pub mod rib;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
@@ -39,7 +39,7 @@ use crate::birt::Birt;
 use crate::dataplane::Dataplane;
 use crate::interface::Interfaces;
 use crate::northbound::configuration::StaticRoute;
-use crate::rib::Rib;
+use crate::rib::Ribs;
 
 pub struct Master {
     // Northbound Tx channel.
@@ -52,8 +52,8 @@ pub struct Master {
     pub shared: InstanceShared,
     // List of interfaces.
     pub interfaces: Interfaces,
-    // RIB.
-    pub rib: Rib,
+    // RIBs.
+    pub ribs: Ribs,
     // Static routes.
     pub static_routes: BTreeMap<IpNetwork, StaticRoute>,
     // Nexthop addresses tracked for static routes.
@@ -141,10 +141,12 @@ impl Master {
                     ibus::process_notification_msg(self, msg);
                 }
                 EventMsg::RibUpdate => {
-                    self.rib.process_rib_update_queue(
-                        &self.interfaces,
-                        &self.dataplane,
-                    );
+                    for rib in self.ribs.iter_mut() {
+                        rib.process_rib_update_queue(
+                            &self.interfaces,
+                            &self.dataplane,
+                        );
+                    }
                 }
                 EventMsg::BirtUpdate => {
                     self.birt.process_birt_update_queue(&self.interfaces);
@@ -226,7 +228,7 @@ pub fn start(
             dataplane: dataplane::Backend::init(),
             shared: shared.clone(),
             interfaces: Default::default(),
-            rib: Rib::new(rib_update_queue_tx),
+            ribs: Ribs::new(rib_update_queue_tx),
             static_routes: Default::default(),
             static_nht: Default::default(),
             sr_config: Default::default(),
@@ -277,7 +279,9 @@ pub fn start(
             );
 
             // Uninstall all routes before exiting.
-            master.rib.route_uninstall_all(&master.dataplane);
+            for rib in master.ribs.iter_mut() {
+                rib.route_uninstall_all(&master.dataplane);
+            }
             master.dataplane.flush();
         });
     });

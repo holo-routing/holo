@@ -16,7 +16,7 @@ use crate::Master;
 use crate::dataplane::Dataplane;
 use crate::interface::{Interface, Owner};
 use crate::northbound::REGEX_VRRP;
-use crate::northbound::yang_gen::config::{self, ConfigChange, InterfaceChange, InterfaceEntryChange, InterfaceIpv4AddressChange, InterfaceIpv4AddressEntryChange, InterfaceIpv6AddressChange, InterfaceIpv6AddressEntryChange};
+use crate::northbound::yang_gen::config::{self, ConfigChange, InterfaceChange, InterfaceEntryChange, InterfaceIpv4AddressChange, InterfaceIpv4AddressEntryChange, InterfaceIpv6AddressChange, InterfaceIpv6AddressEntryChange, VrfChange};
 use crate::northbound::yang_gen::interfaces;
 
 #[derive(Debug)]
@@ -25,6 +25,7 @@ pub enum Resource {}
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Event {
     InterfaceDelete(String),
+    VrfDelete(String),
     AdminStatusChange(String, bool),
     MtuChange(String, u32),
     VlanCreate(String, u16),
@@ -66,8 +67,21 @@ fn prepare_master(master: &mut Master, change: &ConfigChange, event_queue: &mut 
 }
 
 fn apply_master(master: &mut Master, change: ConfigChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
-    let ConfigChange::Interface(keys, change) = change;
-    apply_interface(master, keys.name, change, event_queue)?;
+    match change {
+        ConfigChange::Vrf(keys, change) => apply_vrf(master, keys.name, change, event_queue)?,
+        ConfigChange::Interface(keys, change) => apply_interface(master, keys.name, change, event_queue)?,
+    }
+
+    Ok(())
+}
+
+fn apply_vrf(master: &mut Master, vrfname: String, change: VrfChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
+    match change {
+        VrfChange::Create => master.vrfs.add(vrfname),
+        VrfChange::Delete => {
+            event_queue.insert(Event::VrfDelete(vrfname));
+        }
+    }
 
     Ok(())
 }
@@ -184,6 +198,9 @@ fn process_event(master: &mut Master, event: Event) {
     match event {
         Event::InterfaceDelete(ifname) => {
             master.interfaces.remove(&ifname, Owner::CONFIG, &master.dataplane);
+        }
+        Event::VrfDelete(vrfname) => {
+            master.vrfs.remove(&vrfname, Owner::CONFIG);
         }
         Event::AdminStatusChange(ifname, enabled) => {
             // If the interface is active, change its administrative status

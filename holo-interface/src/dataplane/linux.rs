@@ -21,8 +21,10 @@ use netlink_packet_route::RouteNetlinkMessage;
 use netlink_packet_route::address::{
     AddressAttribute, AddressFlags, AddressMessage,
 };
+use netlink_packet_route::link::InfoData::Vrf;
 use netlink_packet_route::link::{
-    LinkAttribute, LinkFlags, LinkLayerType, LinkMessage, MacVlanMode,
+    InfoVrf, LinkAttribute, LinkFlags, LinkInfo, LinkLayerType, LinkMessage,
+    MacVlanMode,
 };
 use netlink_sys::{AsyncSocket, SocketAddr};
 use nix::sys::socket::{setsockopt, sockopt};
@@ -345,6 +347,7 @@ fn process_newlink_msg(master: &mut Master, msg: LinkMessage) {
     let ifindex = msg.header.index;
     let mut ifname = None;
     let mut mtu = None;
+    let mut table = None;
     let mut mac_address: [u8; 6] = [0u8; 6];
 
     let mut flags = InterfaceFlags::empty();
@@ -366,10 +369,41 @@ fn process_newlink_msg(master: &mut Master, msg: LinkMessage) {
             LinkAttribute::Address(addr) => {
                 mac_address = addr.try_into().unwrap_or_default();
             }
+            LinkAttribute::LinkInfo(infos) => {
+                let vrf_data = infos
+                    .iter()
+                    .filter_map(|info| {
+                        if let LinkInfo::Data(Vrf(vrf_data)) = info {
+                            Some(vrf_data)
+                        } else {
+                            None
+                        }
+                    })
+                    .next();
+
+                if let Some(data) = vrf_data {
+                    for vrf_info in data {
+                        if let InfoVrf::TableId(tableid) = vrf_info {
+                            table = Some(*tableid)
+                        }
+                    }
+                }
+            }
             _ => (),
         }
     }
-    let (Some(ifname), Some(mtu)) = (ifname, mtu) else {
+
+    let Some(ifname) = ifname else {
+        return;
+    };
+
+    if let Some(table) = table {
+        // Add or update VRF.
+        master.vrfs.update(ifname, ifindex, table);
+        return;
+    }
+
+    let Some(mtu) = mtu else {
         return;
     };
 

@@ -12,7 +12,7 @@ use derive_new::new;
 use holo_utils::ip::{AddressFamily, IpNetworkKind};
 use holo_utils::mpls::Label;
 use holo_utils::protocol::Protocol;
-use holo_utils::southbound::{IsisRouteType, RouteOpaqueAttrs};
+use holo_utils::southbound::{IsisRouteType, RibId, RouteOpaqueAttrs};
 use ipnetwork::IpNetwork;
 
 use crate::collections::{InterfaceIndex, Interfaces};
@@ -184,6 +184,7 @@ pub(crate) fn update_rib(
     mut new_rib: BTreeMap<IpNetwork, Route>,
     instance: &mut InstanceUpView<'_>,
     interfaces: &Interfaces,
+    ribid: RibId,
 ) {
     // Save the old local RIB.
     let old_rib =
@@ -242,7 +243,7 @@ pub(crate) fn update_rib(
     }
 
     // Update the global RIB.
-    update_global_rib(&mut new_rib, old_rib, instance, interfaces);
+    update_global_rib(&mut new_rib, old_rib, instance, interfaces, ribid);
 
     // Store the new local RIB.
     *instance.state.rib_mut(instance.config.level_type) = new_rib;
@@ -256,6 +257,7 @@ fn update_global_rib(
     mut old_rib: BTreeMap<IpNetwork, Route>,
     instance: &mut InstanceUpView<'_>,
     interfaces: &Interfaces,
+    ribid: RibId,
 ) {
     // Install new routes or routes that have changed.
     //
@@ -297,12 +299,18 @@ fn update_global_rib(
                 old_sr_label,
                 distance,
                 interfaces,
+                RibId::Main,
             );
             route.flags.insert(RouteFlags::INSTALLED);
         } else if let Some(old_route) = &old_route
             && old_route.flags.contains(RouteFlags::INSTALLED)
         {
-            ibus::tx::route_uninstall(&instance.tx.ibus, prefix, old_route);
+            ibus::tx::route_uninstall(
+                &instance.tx.ibus,
+                prefix,
+                old_route,
+                ribid,
+            );
         }
     }
 
@@ -311,6 +319,6 @@ fn update_global_rib(
         .into_iter()
         .filter(|(_, route)| route.flags.contains(RouteFlags::INSTALLED))
     {
-        ibus::tx::route_uninstall(&instance.tx.ibus, &dest, &route);
+        ibus::tx::route_uninstall(&instance.tx.ibus, &dest, &route, ribid);
     }
 }

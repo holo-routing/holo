@@ -6,6 +6,7 @@
 
 use holo_utils::mpls::Label;
 use holo_utils::protocol::Protocol;
+use holo_utils::southbound::RibId;
 use ipnetwork::IpNetwork;
 
 use crate::interface::Interfaces;
@@ -37,11 +38,17 @@ pub(crate) trait Dataplane: Sized {
         &self,
         prefix: &IpNetwork,
         route: &Route,
+        rib: RibId,
         interfaces: &Interfaces,
     );
 
     // Uninstall the IP route installed by the given protocol.
-    fn ip_route_uninstall(&self, prefix: &IpNetwork, protocol: Protocol);
+    fn ip_route_uninstall(
+        &self,
+        prefix: &IpNetwork,
+        protocol: Protocol,
+        rib: RibId,
+    );
 
     // Install an MPLS route, replacing any existing route for the same
     // local label.

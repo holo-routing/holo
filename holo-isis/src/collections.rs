@@ -24,6 +24,7 @@ use crate::lsdb::{LsdbFingerprint, LspEntry};
 use crate::packet::pdu::Lsp;
 use crate::packet::{LanId, LevelNumber, LevelType, LspId, SystemId};
 use crate::tasks::messages::input::LspPurgeMsg;
+use crate::vrf::Vrf;
 
 pub type ObjectId = u32;
 
@@ -37,6 +38,9 @@ pub enum ObjectKey<T> {
 pub type InterfaceId = ObjectId;
 pub type InterfaceIndex = Index;
 pub type InterfaceKey = ObjectKey<String>;
+pub type VrfId = ObjectId;
+pub type VrfIndex = Index;
+pub type VrfKey = ObjectKey<String>;
 pub type AdjacencyId = ObjectId;
 pub type AdjacencyIndex = Index;
 pub type AdjacencyKey = ObjectKey<SystemId>;
@@ -54,6 +58,15 @@ pub struct Interfaces {
     name_tree: BTreeMap<String, InterfaceIndex>,
     ifindex_tree: HashMap<u32, InterfaceIndex>,
     next_id: InterfaceId,
+}
+
+#[derive(Debug, Default)]
+pub struct Vrfs {
+    arena: Arena<Vrf>,
+    id_tree: HashMap<VrfId, VrfIndex>,
+    name_tree: BTreeMap<String, VrfIndex>,
+    ifindex_tree: HashMap<u32, VrfIndex>,
+    next_id: VrfId,
 }
 
 #[derive(Debug, Default)]
@@ -294,6 +307,189 @@ impl std::ops::Index<InterfaceIndex> for Interfaces {
 
 impl std::ops::IndexMut<InterfaceIndex> for Interfaces {
     fn index_mut(&mut self, index: InterfaceIndex) -> &mut Self::Output {
+        &mut self.arena[index]
+    }
+}
+
+// ===== impl Vrfs =====
+
+impl Vrfs {
+    #[allow(unused)]
+    pub(crate) fn insert(&mut self, vrfname: &str) -> &mut Vrf {
+        // Create and insert VRF into the arena.
+        self.next_id += 1;
+        let vrf_idx = self.arena.0.insert_with(|index| {
+            Vrf::new(index, self.next_id, vrfname.to_owned())
+        });
+
+        // Link VRF to different collections.
+        let vrf = &mut self.arena[vrf_idx];
+        self.id_tree.insert(vrf.id, vrf_idx);
+        if self.name_tree.insert(vrf.name.clone(), vrf_idx).is_some() {
+            panic!("vrf name={} already exists", vrf.name);
+        }
+
+        vrf
+    }
+
+    #[allow(unused)]
+    pub(crate) fn delete(&mut self, vrf_idx: VrfIndex) {
+        let vrf = &mut self.arena[vrf_idx];
+
+        // Unlink VRF from different collections.
+        self.id_tree.remove(&vrf.id);
+        self.name_tree.remove(&vrf.name);
+        if let Some(ifindex) = vrf.system.ifindex {
+            self.ifindex_tree.remove(&ifindex);
+        }
+
+        // Remove VRF from the arena.
+        self.arena.0.remove(vrf_idx);
+    }
+
+    // Update VRF ifindex.
+    pub(crate) fn update_ifindex(
+        &mut self,
+        vrf_idx: VrfIndex,
+        ifindex: Option<u32>,
+    ) {
+        let vrf = &mut self.arena[vrf_idx];
+        if let Some(ifindex) = vrf.system.ifindex {
+            self.ifindex_tree.remove(&ifindex);
+        }
+        vrf.system.ifindex = ifindex;
+        if let Some(ifindex) = ifindex {
+            self.ifindex_tree.insert(ifindex, vrf_idx);
+        }
+    }
+
+    // Returns a reference to the VRF corresponding to the given ID.
+    pub(crate) fn get_by_id(&self, id: VrfId) -> Result<&Vrf, Error> {
+        self.id_tree
+            .get(&id)
+            .copied()
+            .map(|vrf_idx| &self.arena[vrf_idx])
+            .filter(|vrf| vrf.id == id)
+            .ok_or(Error::VrfIdNotFound(id))
+    }
+
+    // Returns a mutable reference to the VRF corresponding to the given
+    // ID.
+    #[allow(unused)]
+    pub(crate) fn get_mut_by_id(
+        &mut self,
+        id: VrfId,
+    ) -> Result<&mut Vrf, Error> {
+        self.id_tree
+            .get(&id)
+            .copied()
+            .map(move |vrf_idx| &mut self.arena[vrf_idx])
+            .filter(|vrf| vrf.id == id)
+            .ok_or(Error::VrfIdNotFound(id))
+    }
+
+    // Returns a reference to the VRF corresponding to the given name.
+    pub(crate) fn get_by_name(&self, vrfname: &str) -> Option<&Vrf> {
+        self.name_tree
+            .get(vrfname)
+            .copied()
+            .map(|vrf_idx| &self.arena[vrf_idx])
+    }
+
+    // Returns a mutable reference to the VRF corresponding to the given
+    // name.
+    pub(crate) fn get_mut_by_name(
+        &mut self,
+        vrfname: &str,
+    ) -> Option<&mut Vrf> {
+        self.name_tree
+            .get(vrfname)
+            .copied()
+            .map(move |vrf_idx| &mut self.arena[vrf_idx])
+    }
+
+    // Returns a reference to the VRF corresponding to the given ifindex.
+    #[expect(unused)]
+    pub(crate) fn get_by_ifindex(&self, ifindex: u32) -> Option<&Vrf> {
+        self.ifindex_tree
+            .get(&ifindex)
+            .copied()
+            .map(|vrf_idx| &self.arena[vrf_idx])
+    }
+
+    // Returns a mutable reference to the VRF corresponding to the given
+    // ifindex.
+    #[expect(unused)]
+    pub(crate) fn get_mut_by_ifindex(
+        &mut self,
+        ifindex: u32,
+    ) -> Option<&mut Vrf> {
+        self.ifindex_tree
+            .get(&ifindex)
+            .copied()
+            .map(move |vrf_idx| &mut self.arena[vrf_idx])
+    }
+
+    // Returns a reference to the VRF corresponding to the given object
+    // key.
+    #[expect(unused)]
+    pub(crate) fn get_by_key(&self, key: &VrfKey) -> Result<&Vrf, Error> {
+        match key {
+            VrfKey::Id(id) => self.get_by_id(*id),
+            VrfKey::Value(vrfname) => Ok(self.get_by_name(vrfname).unwrap()),
+        }
+    }
+
+    // Returns a mutable reference to the VRF corresponding to the given
+    // object key.
+    #[allow(unused)]
+    pub(crate) fn get_mut_by_key(
+        &mut self,
+        key: &VrfKey,
+    ) -> Result<&mut Vrf, Error> {
+        match key {
+            VrfKey::Id(id) => self.get_mut_by_id(*id),
+            VrfKey::Value(vrfname) => {
+                Ok(self.get_mut_by_name(vrfname).unwrap())
+            }
+        }
+    }
+
+    // Returns an iterator visiting all VRFs.
+    //
+    // VRFs are ordered by their names.
+    #[allow(unused)]
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &Vrf> {
+        self.name_tree.values().map(|vrf_idx| &self.arena[*vrf_idx])
+    }
+
+    // Returns an iterator visiting all VRFs with mutable references.
+    //
+    // Order of iteration is not defined.
+    #[allow(unused)]
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &'_ mut Vrf> {
+        self.arena.0.iter_mut().map(|(_, vrf)| vrf)
+    }
+
+    // Returns an iterator over all VRF indexes.
+    //
+    // VRFs are ordered by their names.
+    #[expect(unused)]
+    pub(crate) fn indexes(&self) -> impl Iterator<Item = VrfIndex> + '_ {
+        self.name_tree.values().copied()
+    }
+}
+
+impl std::ops::Index<VrfIndex> for Vrfs {
+    type Output = Vrf;
+
+    fn index(&self, index: VrfIndex) -> &Self::Output {
+        &self.arena[index]
+    }
+}
+
+impl std::ops::IndexMut<VrfIndex> for Vrfs {
+    fn index_mut(&mut self, index: VrfIndex) -> &mut Self::Output {
         &mut self.arena[index]
     }
 }

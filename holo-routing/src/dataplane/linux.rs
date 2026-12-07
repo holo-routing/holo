@@ -13,7 +13,7 @@ use futures::executor::block_on;
 use holo_utils::capabilities;
 use holo_utils::mpls::Label;
 use holo_utils::protocol::Protocol;
-use holo_utils::southbound::{Nexthop, RouteKind};
+use holo_utils::southbound::{Nexthop, RibId, RouteKind};
 use ipnetwork::IpNetwork;
 use netlink_packet_core::ErrorMessage;
 use netlink_packet_route::AddressFamily;
@@ -45,6 +45,9 @@ const ROUTE_METRIC: u32 = 20;
 // the standard number for static routes.
 const ROUTE_PROTOCOL_LDP: u8 = 193;
 const ROUTE_PROTOCOL_STATIC: u8 = 196;
+
+// Id used by the main routing table
+const MAIN_TABLE_ID: u32 = 254;
 
 // Handle used to program the Linux dataplane via netlink.
 #[derive(Debug)]
@@ -125,10 +128,15 @@ impl Dataplane for LinuxDataplane {
         &self,
         prefix: &IpNetwork,
         route: &Route,
+        rib: RibId,
         interfaces: &Interfaces,
     ) {
         // Create netlink message.
         let protocol = netlink_protocol(route.protocol);
+        let table = match rib {
+            RibId::Main => MAIN_TABLE_ID,
+            RibId::Specific(id) => id,
+        };
         let af = match prefix {
             IpNetwork::V4(_) => AddressFamily::Inet,
             IpNetwork::V6(_) => AddressFamily::Inet6,
@@ -138,6 +146,7 @@ impl Dataplane for LinuxDataplane {
             .destination_prefix(prefix.ip(), prefix.prefix())
             .unwrap()
             .protocol(protocol)
+            .table_id(table)
             .priority(ROUTE_METRIC)
             .kind(match route.kind {
                 RouteKind::Unicast => RouteType::Unicast,
@@ -157,15 +166,25 @@ impl Dataplane for LinuxDataplane {
         let _ = self.tx.send(NetlinkRequest::IpRouteInstall(*prefix, msg));
     }
 
-    fn ip_route_uninstall(&self, prefix: &IpNetwork, protocol: Protocol) {
+    fn ip_route_uninstall(
+        &self,
+        prefix: &IpNetwork,
+        protocol: Protocol,
+        rib: RibId,
+    ) {
         // Create netlink message.
         let protocol = netlink_protocol(protocol);
+        let table = match rib {
+            RibId::Main => MAIN_TABLE_ID,
+            RibId::Specific(id) => id,
+        };
         let msg = RouteMessageBuilder::<IpAddr>::new()
             .destination_prefix(prefix.ip(), prefix.prefix())
             .unwrap()
             .protocol(protocol)
             .priority(ROUTE_METRIC)
             .kind(RouteType::Unspec)
+            .table_id(table)
             .build();
 
         // Enqueue netlink request.

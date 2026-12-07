@@ -10,7 +10,7 @@ use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::mpls::Label;
 use holo_utils::southbound::{
     BierNbrInstallMsg, BierNbrUninstallMsg, LabelInstallMsg, LabelUninstallMsg,
-    Nexthop, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
+    Nexthop, RibId, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
 };
 
 use crate::collections::Arena;
@@ -75,6 +75,7 @@ pub(crate) fn route_install<V>(
             route_type: route.path_type,
         },
         nexthops: nexthops.clone(),
+        rib: RibId::Main,
     };
     ibus_tx.route_ip_add(msg);
 
@@ -123,6 +124,7 @@ pub(crate) fn route_uninstall<V>(
     let msg = RouteKeyMsg {
         protocol: V::PROTOCOL,
         prefix: (*destination).into(),
+        rib: RibId::Main,
     };
     ibus_tx.route_ip_del(msg);
 

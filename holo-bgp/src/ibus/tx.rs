@@ -9,7 +9,7 @@ use std::net::IpAddr;
 use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::protocol::Protocol;
 use holo_utils::southbound::{
-    Nexthop, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
+    Nexthop, RibId, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
 };
 use ipnetwork::IpNetwork;
 
@@ -53,6 +53,7 @@ pub(crate) fn route_install(
         tag: None,
         opaque_attrs: RouteOpaqueAttrs::None,
         nexthops,
+        rib: RibId::Main,
     };
     ibus_tx.route_ip_add(msg);
 }
@@ -65,6 +66,7 @@ pub(crate) fn route_uninstall(
     let msg = RouteKeyMsg {
         protocol: Protocol::BGP,
         prefix: prefix.into(),
+        rib: RibId::Main,
     };
     ibus_tx.route_ip_del(msg);
 }

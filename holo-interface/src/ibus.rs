@@ -9,12 +9,15 @@ use std::net::Ipv4Addr;
 
 use holo_utils::ibus::{IbusClient, IbusClientId, IbusMsg, IbusSender};
 use holo_utils::ip::{AddressFamily, IpNetworkKind};
-use holo_utils::southbound::{AddressFlags, AddressMsg, InterfaceUpdateMsg};
+use holo_utils::southbound::{
+    AddressFlags, AddressMsg, InterfaceUpdateMsg, VrfUpdateMsg,
+};
 use ipnetwork::IpNetwork;
 
 use crate::Master;
 use crate::dataplane::Dataplane;
 use crate::interface::{Interface, InterfaceSub};
+use crate::vrf::{Vrf, VrfSub};
 
 // ===== global functions =====
 
@@ -82,6 +85,30 @@ pub(crate) fn process_msg(
                 master.interfaces.subscriptions.remove(&client.id);
             }
         }
+        IbusMsg::VrfSub { vrfname } => {
+            if let Some(vrfname) = vrfname {
+                if let Some(vrf) = master.vrfs.get_mut_by_name(&vrfname) {
+                    notify_vrf_update(&client.tx, vrf);
+                    let sub = VrfSub::new(client.tx);
+                    vrf.subscriptions.insert(client.id, sub);
+                }
+            } else {
+                for vrf in master.vrfs.iter() {
+                    notify_vrf_update(&client.tx, vrf);
+                }
+                let sub = VrfSub::new(client.tx);
+                master.vrfs.subscriptions.insert(client.id, sub);
+            }
+        }
+        IbusMsg::VrfUnsub { vrfname } => {
+            if let Some(vrfname) = vrfname {
+                if let Some(vrf) = master.vrfs.get_mut_by_name(&vrfname) {
+                    vrf.subscriptions.remove(&client.id);
+                }
+            } else {
+                master.vrfs.subscriptions.remove(&client.id);
+            }
+        }
         IbusMsg::RouterIdSub {} => {
             notify_router_id_update(&client.tx, master.interfaces.router_id());
             master
@@ -133,6 +160,10 @@ pub(crate) fn disconnect(master: &mut Master, id: IbusClientId) {
     for iface in master.interfaces.iter_mut() {
         iface.subscriptions.remove(&id);
     }
+    master.vrfs.subscriptions.remove(&id);
+    for vrf in master.vrfs.iter_mut() {
+        vrf.subscriptions.remove(&id);
+    }
 }
 
 pub(crate) fn notify_router_id_update(
@@ -157,6 +188,20 @@ pub(crate) fn notify_interface_update(ibus_tx: &IbusSender, iface: &Interface) {
 
 pub(crate) fn notify_interface_del(ibus_tx: &IbusSender, ifname: String) {
     let msg = IbusMsg::InterfaceDel(ifname);
+    notify(ibus_tx, msg);
+}
+
+pub(crate) fn notify_vrf_update(ibus_tx: &IbusSender, vrf: &Vrf) {
+    let msg = IbusMsg::VrfUpd(VrfUpdateMsg {
+        vrfname: vrf.name.clone(),
+        ifindex: vrf.ifindex,
+        table: vrf.table,
+    });
+    notify(ibus_tx, msg);
+}
+
+pub(crate) fn notify_vrf_del(ibus_tx: &IbusSender, vrfname: String) {
+    let msg = IbusMsg::VrfDel(vrfname);
     notify(ibus_tx, msg);
 }
 

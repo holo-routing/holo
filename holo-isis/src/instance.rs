@@ -17,6 +17,7 @@ use holo_protocol::{
 };
 use holo_utils::ibus::IbusMsg;
 use holo_utils::protocol::Protocol;
+use holo_utils::southbound::RibId;
 use holo_utils::sr::MsdType;
 use holo_utils::task::{TimeoutTask, protocol_select};
 use ipnetwork::IpNetwork;
@@ -25,7 +26,9 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender};
 
 use crate::adjacency::{Adjacency, AdjacencyState};
-use crate::collections::{Arena, InterfaceId, Interfaces, Lsdb, LspEntryId};
+use crate::collections::{
+    Arena, InterfaceId, Interfaces, Lsdb, LspEntryId, Vrfs,
+};
 use crate::debug::{
     Debug, InstanceInactiveReason, InterfaceInactiveReason, LspPurgeReason,
 };
@@ -136,6 +139,7 @@ pub struct InstanceCounters {
 #[derive(Debug, Default)]
 pub struct InstanceArenas {
     pub interfaces: Interfaces,
+    pub vrfs: Vrfs,
     pub adjacencies: Arena<Adjacency>,
     pub lsp_entries: Arena<LspEntry>,
 }
@@ -256,7 +260,12 @@ impl Instance {
             .iter()
             .filter(|(_, route)| route.flags.contains(RouteFlags::INSTALLED))
         {
-            ibus::tx::route_uninstall(&instance.tx.ibus, prefix, route);
+            ibus::tx::route_uninstall(
+                &instance.tx.ibus,
+                prefix,
+                route,
+                RibId::Main,
+            );
         }
 
         // Stop interfaces.
@@ -711,6 +720,9 @@ fn process_ibus_msg(
         // Interface update notification.
         IbusMsg::InterfaceUpd(msg) => {
             ibus::rx::process_iface_update(instance, msg)?;
+        }
+        IbusMsg::VrfUpd(msg) => {
+            ibus::rx::process_vrf_update(instance, msg)?;
         }
         // Interface address addition notification.
         IbusMsg::InterfaceAddressAdd(msg) => {

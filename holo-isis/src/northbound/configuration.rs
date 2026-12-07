@@ -21,13 +21,14 @@ use holo_utils::ip::{AddressFamily, IpNetworkKind};
 use holo_utils::keychain::{Key, Keychains};
 use holo_utils::mac_addr::MacAddr;
 use holo_utils::protocol::Protocol;
+use holo_utils::southbound::RibId;
 use holo_utils::yang::{DataNodeRefExt, DataTreeExt};
 use holo_yang::TryFromYang;
 use ipnetwork::IpNetwork;
 use prefix_trie::joint::map::JointPrefixMap;
 use yang5::data::{Data, DataNodeRef, DataTree};
 
-use crate::collections::InterfaceIndex;
+use crate::collections::{InterfaceIndex, VrfIndex};
 use crate::debug::InterfaceInactiveReason;
 use crate::instance::Instance;
 use crate::interface::{Interface, InterfaceType};
@@ -67,6 +68,8 @@ pub enum Event {
     InterfaceBfdChange(InterfaceIndex),
     InterfaceUpdateTraceOptions(InterfaceIndex),
     InterfaceIbusSub(InterfaceIndex),
+    VrfIbusSub(VrfIndex),
+    VrfDelete(VrfIndex),
     ReoriginateLsps(LevelNumber),
     RefreshLsps,
     RerunSpf,
@@ -1363,6 +1366,15 @@ fn process_event(instance: &mut Instance, event: Event) {
             let iface = &instance.arenas.interfaces[iface_idx];
             instance.tx.ibus.interface_sub(Some(iface.name.clone()), None);
         }
+        Event::VrfIbusSub(vrf_idx) => {
+            let vrf = &instance.arenas.vrfs[vrf_idx];
+            instance.tx.ibus.vrf_sub(Some(vrf.name.clone()));
+        }
+        Event::VrfDelete(vrf_idx) => {
+            let vrf = &instance.arenas.vrfs[vrf_idx];
+            instance.tx.ibus.vrf_unsub(Some(vrf.name.clone()));
+            instance.arenas.vrfs.delete(vrf_idx);
+        }
         Event::ReoriginateLsps(level) => {
             if let Some((mut instance, _)) = instance.as_up() {
                 instance.schedule_lsp_origination(level);
@@ -1389,7 +1401,7 @@ fn process_event(instance: &mut Instance, event: Event) {
             if let Some((instance, arenas)) = instance.as_up() {
                 for (prefix, route) in instance.state.rib(instance.config.level_type).iter().filter(|(_, route)| route.flags.contains(RouteFlags::INSTALLED)) {
                     let distance = route.distance(instance.config);
-                    ibus::tx::route_install(&instance.tx.ibus, prefix, route, None, distance, &arenas.interfaces);
+                    ibus::tx::route_install(&instance.tx.ibus, prefix, route, None, distance, &arenas.interfaces, RibId::Main);
                 }
             }
         }

@@ -98,13 +98,16 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::Rib<'a> {
     type ListEntry = RibAddressFamily;
 
     fn iter(master: &'a Master, _: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
+        // TODO: we should get the RIB based on name
+        let rib = master.ribs.main();
+
         let iter = [RibAddressFamily::Ipv4, RibAddressFamily::Ipv6, RibAddressFamily::Mpls]
             .into_iter()
             // Skip routing tables that have no routes.
             .filter(|af| match af {
-                RibAddressFamily::Ipv4 => master.rib.ip.ipv4().iter().any(|(_, routes)| routes.iter().any(|route| !route.flags.contains(RouteFlags::REMOVED))),
-                RibAddressFamily::Ipv6 => master.rib.ip.ipv6().iter().any(|(_, routes)| routes.iter().any(|route| !route.flags.contains(RouteFlags::REMOVED))),
-                RibAddressFamily::Mpls => master.rib.mpls.values().any(|route| !route.flags.contains(RouteFlags::REMOVED)),
+                RibAddressFamily::Ipv4 => rib.ip.ipv4().iter().any(|(_, routes)| routes.iter().any(|route| !route.flags.contains(RouteFlags::REMOVED))),
+                RibAddressFamily::Ipv6 => rib.ip.ipv6().iter().any(|(_, routes)| routes.iter().any(|route| !route.flags.contains(RouteFlags::REMOVED))),
+                RibAddressFamily::Mpls => rib.mpls.values().any(|route| !route.flags.contains(RouteFlags::REMOVED)),
             });
         Some(iter)
     }
@@ -126,9 +129,12 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::routes::route::Route<'a> {
     type ListEntry = (RouteDestination, &'a Route);
 
     fn iter(master: &'a Master, af: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
+        // TODO: we should get the RIB based on name
+        let rib = master.ribs.main();
+
         let iter: Box<dyn Iterator<Item = Self::ListEntry> + 'a> = match af {
             RibAddressFamily::Ipv4 => {
-                let iter = master.rib.ip.ipv4().iter().flat_map(|(dest, routes)| {
+                let iter = rib.ip.ipv4().iter().flat_map(|(dest, routes)| {
                     routes.iter().filter(|route| !route.flags.contains(RouteFlags::REMOVED)).map(move |route| {
                         let dest = RouteDestination::new_ipv4(dest);
                         (dest, route)
@@ -137,7 +143,7 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::routes::route::Route<'a> {
                 Box::new(iter)
             }
             RibAddressFamily::Ipv6 => {
-                let iter = master.rib.ip.ipv6().iter().flat_map(|(dest, routes)| {
+                let iter = rib.ip.ipv6().iter().flat_map(|(dest, routes)| {
                     routes.iter().filter(|route| !route.flags.contains(RouteFlags::REMOVED)).map(move |route| {
                         let dest = RouteDestination::new_ipv6(dest);
                         (dest, route)
@@ -146,7 +152,7 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::routes::route::Route<'a> {
                 Box::new(iter)
             }
             RibAddressFamily::Mpls => {
-                let iter = master.rib.mpls.iter().filter(|(_, route)| !route.flags.contains(RouteFlags::REMOVED)).map(|(dest, route)| {
+                let iter = rib.mpls.iter().filter(|(_, route)| !route.flags.contains(RouteFlags::REMOVED)).map(|(dest, route)| {
                     let dest = RouteDestination::new_label(*dest);
                     (dest, route)
                 });
@@ -490,7 +496,8 @@ impl<'a> YangList<'a, Master> for routing::next_hop_tracking::next_hop::NextHop 
     type ListEntry = (&'a IpAddr, &'a NhtEntry);
 
     fn iter(master: &'a Master, _: &Self::ParentListEntry) -> Option<impl ListIterator<'a, Self::ListEntry>> {
-        let mut entries = master.rib.nht.iter().collect::<Vec<_>>();
+        let rib = master.ribs.main();
+        let mut entries = rib.nht.iter().collect::<Vec<_>>();
         entries.sort_by_key(|(addr, _)| *addr);
         Some(entries.into_iter())
     }

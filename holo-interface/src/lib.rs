@@ -10,6 +10,7 @@ mod dataplane;
 mod ibus;
 mod interface;
 pub mod northbound;
+mod vrf;
 
 use futures::stream::{SelectAll, StreamExt};
 use holo_northbound::{
@@ -27,6 +28,7 @@ use tracing::debug_span;
 
 use crate::dataplane::{Dataplane, DataplaneMonitor};
 use crate::interface::Interfaces;
+use crate::vrf::Vrfs;
 
 #[derive(Debug)]
 pub struct Master {
@@ -40,6 +42,8 @@ pub struct Master {
     pub shared: InstanceShared,
     // List of interfaces.
     pub interfaces: Interfaces,
+    // List of VRFs.
+    pub vrfs: Vrfs,
 }
 
 #[derive(Debug)]
@@ -156,6 +160,7 @@ pub fn start(
             dataplane: dataplane::Backend::init(),
             shared,
             interfaces: Default::default(),
+            vrfs: Default::default(),
         };
 
         // Start monitoring dataplane interface events.

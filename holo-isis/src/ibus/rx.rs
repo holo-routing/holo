@@ -15,7 +15,7 @@ use holo_utils::bfd;
 use holo_utils::bier::BierCfg;
 use holo_utils::ip::IpNetworkKind;
 use holo_utils::southbound::{
-    AddressMsg, InterfaceUpdateMsg, RouteKeyMsg, RouteMsg,
+    AddressMsg, InterfaceUpdateMsg, RouteKeyMsg, RouteMsg, VrfUpdateMsg,
 };
 use holo_utils::sr::{MsdType, SrCfg};
 
@@ -77,6 +77,25 @@ pub(crate) fn process_iface_update(
 
         // Check if IS-IS needs to be activated or deactivated on this interface.
         iface.update(&mut instance, &mut arenas.adjacencies)?;
+    }
+
+    Ok(())
+}
+
+pub(crate) fn process_vrf_update(
+    instance: &mut Instance,
+    msg: VrfUpdateMsg,
+) -> Result<(), Error> {
+    // Lookup interface.
+    let Some(vrf) = instance.arenas.vrfs.get_mut_by_name(&msg.vrfname) else {
+        return Ok(());
+    };
+    let idx = vrf.index;
+
+    // Update interface data.
+    vrf.system.table = msg.table;
+    if vrf.system.ifindex != msg.ifindex {
+        instance.arenas.vrfs.update_ifindex(idx, msg.ifindex);
     }
 
     Ok(())

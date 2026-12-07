@@ -14,7 +14,7 @@ use holo_utils::mpls::LabelManagerError;
 use holo_yang::ToYang;
 use tracing::{error, warn, warn_span};
 
-use crate::collections::{AdjacencyId, InterfaceId, LspEntryId};
+use crate::collections::{AdjacencyId, InterfaceId, LspEntryId, VrfId};
 use crate::network::MulticastAddr;
 use crate::packet::error::DecodeError;
 use crate::packet::iana::PduType;
@@ -29,6 +29,7 @@ pub enum Error {
     IoError(IoError),
     // Inter-task communication
     InterfaceIdNotFound(InterfaceId),
+    VrfIdNotFound(VrfId),
     AdjacencyIdNotFound(AdjacencyId),
     LspEntryIdNotFound(LspEntryId),
     // PDU input
@@ -94,6 +95,9 @@ impl Error {
             Error::InterfaceIdNotFound(iface_id) => {
                 warn!(?iface_id, "{}", self);
             }
+            Error::VrfIdNotFound(vrf_id) => {
+                warn!(?vrf_id, "{}", self);
+            }
             Error::AdjacencyIdNotFound(adj_id) => {
                 warn!(?adj_id, "{}", self);
             }
@@ -144,6 +148,9 @@ impl std::fmt::Display for Error {
             Error::IoError(error) => error.fmt(f),
             Error::InterfaceIdNotFound(..) => {
                 write!(f, "interface ID not found")
+            }
+            Error::VrfIdNotFound(..) => {
+                write!(f, "vrf ID not found")
             }
             Error::AdjacencyIdNotFound(..) => {
                 write!(f, "adjacency ID not found")

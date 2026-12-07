@@ -16,6 +16,7 @@ use chrono::Utc;
 use derive_new::new;
 use holo_utils::ip::{AddressFamily, IpNetworkKind};
 use holo_utils::mac_addr::MacAddr;
+use holo_utils::southbound::RibId;
 use holo_utils::sr::PrefixSidAlgo;
 use holo_utils::task::TimeoutTask;
 use ipnetwork::IpNetwork;
@@ -810,7 +811,7 @@ fn compute_spf(
     }
 
     // Update the local RIB and global RIB.
-    route::update_rib(level, new_rib, instance, interfaces);
+    route::update_rib(level, new_rib, instance, interfaces, RibId::Main);
 
     // If this is an L1 LSP in an L1/L2 router, schedule LSP reorigination at L2
     // to propagate updates. This happens only after SPF, as the SPT tree is

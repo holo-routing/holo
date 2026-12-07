@@ -39,6 +39,9 @@ pub enum Debug<'a> {
     InterfaceStart(&'a str),
     InterfaceStop(&'a str, InterfaceInactiveReason),
     InterfaceDisChange(&'a str, LevelNumber, &'a Option<DisCandidate>),
+    // VRFs
+    VrfCreate(&'a str),
+    VrfDelete(&'a str),
     // Adjacencies
     AdjacencyCreate(&'a Adjacency),
     AdjacencyDelete(&'a Adjacency),
@@ -140,6 +143,12 @@ impl Debug<'_> {
                     } else {
                         debug!(%level, system_id = "none", "{}", self);
                     }
+                })
+            }
+            Debug::VrfCreate(name) | Debug::VrfDelete(name) => {
+                // Parent span(s): isis-instance
+                debug_span!("vrf", %name).in_scope(|| {
+                    debug!("{}", self);
                 })
             }
             Debug::AdjacencyCreate(adj) | Debug::AdjacencyDelete(adj) => {
@@ -281,6 +290,12 @@ impl std::fmt::Display for Debug<'_> {
             }
             Debug::InterfaceDisChange(..) => {
                 write!(f, "interface DIS change")
+            }
+            Debug::VrfCreate(..) => {
+                write!(f, "vrf created")
+            }
+            Debug::VrfDelete(..) => {
+                write!(f, "vrf deleted")
             }
             Debug::AdjacencyCreate(..) => {
                 write!(f, "adjacency created")

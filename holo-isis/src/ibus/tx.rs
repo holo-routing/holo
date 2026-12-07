@@ -13,7 +13,7 @@ use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::mpls::Label;
 use holo_utils::protocol::Protocol;
 use holo_utils::southbound::{
-    LabelInstallMsg, LabelUninstallMsg, Nexthop, RouteKeyMsg, RouteKind,
+    LabelInstallMsg, LabelUninstallMsg, Nexthop, RibId, RouteKeyMsg, RouteKind,
     RouteMsg, RouteOpaqueAttrs,
 };
 use ipnetwork::IpNetwork;
@@ -39,6 +39,7 @@ pub(crate) fn route_install(
     old_sr_label: Option<Label>,
     distance: u8,
     interfaces: &Interfaces,
+    rib: RibId,
 ) {
     // Fill-in nexthops.
     let nexthops = route
@@ -73,6 +74,7 @@ pub(crate) fn route_install(
             route_type: route.route_type,
         },
         nexthops: nexthops.clone(),
+        rib,
     };
     ibus_tx.route_ip_add(msg);
 
@@ -104,11 +106,13 @@ pub(crate) fn route_uninstall(
     ibus_tx: &IbusChannelsTx,
     destination: &IpNetwork,
     route: &Route,
+    rib: RibId,
 ) {
     // Uninstall route.
     let msg = RouteKeyMsg {
         protocol: Protocol::ISIS,
         prefix: *destination,
+        rib,
     };
     ibus_tx.route_ip_del(msg);
 

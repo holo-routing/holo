@@ -1,0 +1,11 @@
+{"RouterIdSub":{}}
+{"InterfaceSub":{"ifname":null,"af":null}}
+{"NexthopTrack":{"addr":"192.0.2.6"}}
+{"NexthopTrack":{"addr":"192.0.2.2"}}
+{"RouteIpAdd":{"protocol":"bgp","prefix":"198.51.100.2/32","distance":20,"metric":0,"tag":null,"nexthops":[{"Recursive":{"addr":"192.0.2.2","labels":[],"resolved":[]}}]}}
+{"RouteIpAdd":{"protocol":"bgp","prefix":"198.51.100.3/32","distance":20,"metric":0,"tag":null,"nexthops":[{"Recursive":{"addr":"192.0.2.6","labels":[],"resolved":[]}}]}}
+{"NexthopTrack":{"addr":"fe80::2"}}
+{"RouteIpAdd":{"protocol":"bgp","prefix":"2001:db8:100::/64","distance":20,"metric":0,"tag":null,"nexthops":[{"Address":{"ifindex":11236,"addr":"fe80::2","labels":[]}}]}}
+{"RouteIpAdd":{"protocol":"bgp","prefix":"2001:db8:102::/64","distance":20,"metric":0,"tag":null,"nexthops":[{"Address":{"ifindex":11236,"addr":"fe80::2","labels":[]}}]}}
+{"RouteIpAdd":{"protocol":"bgp","prefix":"2001:db8:100::/64","distance":20,"metric":0,"tag":null,"nexthops":[{"Address":{"ifindex":11236,"addr":"fe80::2","labels":[]}},{"Address":{"ifindex":11238,"addr":"fe80::2","labels":[]}}]}}
+{"RouteIpAdd":{"protocol":"bgp","prefix":"2001:db8:103::/64","distance":20,"metric":0,"tag":null,"nexthops":[{"Address":{"ifindex":11238,"addr":"fe80::2","labels":[]}}]}}

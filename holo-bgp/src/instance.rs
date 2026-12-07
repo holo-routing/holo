@@ -67,6 +67,8 @@ pub struct InstanceSys {
 // What the system reports of an interface.
 #[derive(Debug, Default)]
 pub struct InterfaceSys {
+    // Interface index.
+    pub ifindex: u32,
     // Whether the interface is operational.
     pub operative: bool,
     // Addresses configured on the interface.

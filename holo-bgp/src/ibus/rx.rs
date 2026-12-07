@@ -55,6 +55,7 @@ pub(crate) fn process_iface_update(
 ) {
     let operative = msg.flags.contains(InterfaceFlags::OPERATIVE);
     let iface = instance.system.interfaces.entry(msg.ifname).or_default();
+    iface.ifindex = msg.ifindex;
     let was_operative = std::mem::replace(&mut iface.operative, operative);
     if was_operative && !operative {
         let subnets = iface.addresses.iter().copied().collect::<Vec<_>>();

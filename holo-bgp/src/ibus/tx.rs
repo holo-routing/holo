@@ -9,7 +9,7 @@ use std::net::IpAddr;
 use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::protocol::Protocol;
 use holo_utils::southbound::{
-    Nexthop, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
+    RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
 };
 use ipnetwork::IpNetwork;
 
@@ -36,11 +36,7 @@ pub(crate) fn route_install(
         .nexthops
         .iter()
         .flat_map(|nexthops| nexthops.iter())
-        .map(|nexthop| Nexthop::Recursive {
-            addr: *nexthop,
-            labels: Default::default(),
-            resolved: Default::default(),
-        })
+        .cloned()
         .collect::<Vec<_>>();
 
     // Install route.

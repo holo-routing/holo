@@ -1,0 +1,14 @@
+{"NbrTx":{"SendMessage":{"nbr_addr":"2001:db8:13::2","msg":{"Open":{"version":4,"my_as":65001,"holdtime":90,"identifier":"1.1.1.1","capabilities":[{"MultiProtocol":{"afi":"Ipv6","safi":"Unicast"}},{"FourOctetAsNumber":{"asn":65001}},"RouteRefresh"]}}}}}
+{"NbrTx":{"SendMessage":{"nbr_addr":"192.0.2.2","msg":{"Open":{"version":4,"my_as":65001,"holdtime":90,"identifier":"1.1.1.1","capabilities":[{"MultiProtocol":{"afi":"Ipv4","safi":"Unicast"}},{"FourOctetAsNumber":{"asn":65001}},"RouteRefresh"]}}}}}
+{"NbrTx":{"SendMessage":{"nbr_addr":"2001:db8:12::2","msg":{"Open":{"version":4,"my_as":65001,"holdtime":90,"identifier":"1.1.1.1","capabilities":[{"MultiProtocol":{"afi":"Ipv6","safi":"Unicast"}},{"FourOctetAsNumber":{"asn":65001}},"RouteRefresh"]}}}}}
+{"NbrTx":{"SendMessage":{"nbr_addr":"192.0.2.6","msg":{"Open":{"version":4,"my_as":65001,"holdtime":90,"identifier":"1.1.1.1","capabilities":[{"MultiProtocol":{"afi":"Ipv4","safi":"Unicast"}},{"FourOctetAsNumber":{"asn":65001}},"RouteRefresh"]}}}}}
+{"NbrTx":{"SendMessage":{"nbr_addr":"192.0.2.2","msg":{"Open":{"version":4,"my_as":65001,"holdtime":90,"identifier":"1.1.1.1","capabilities":[{"MultiProtocol":{"afi":"Ipv4","safi":"Unicast"}},{"FourOctetAsNumber":{"asn":65001}},"RouteRefresh"]}}}}}
+{"NbrTx":{"SendMessage":{"nbr_addr":"2001:db8:13::2","msg":{"Keepalive":{}}}}}
+{"NbrTx":{"UpdateCapabilities":[{"MultiProtocol":{"afi":"Ipv6","safi":"Unicast"}},"FourOctetAsNumber","RouteRefresh"]}}
+{"NbrTx":{"SendMessage":{"nbr_addr":"192.0.2.6","msg":{"Keepalive":{}}}}}
+{"NbrTx":{"SendMessage":{"nbr_addr":"192.0.2.2","msg":{"Notification":{"error_code":6,"error_subcode":7,"data":[]}}}}}
+{"NbrTx":{"UpdateCapabilities":[{"MultiProtocol":{"afi":"Ipv4","safi":"Unicast"}},"FourOctetAsNumber","RouteRefresh"]}}
+{"NbrTx":{"SendMessage":{"nbr_addr":"2001:db8:12::2","msg":{"Keepalive":{}}}}}
+{"NbrTx":{"SendMessage":{"nbr_addr":"192.0.2.2","msg":{"Keepalive":{}}}}}
+{"NbrTx":{"UpdateCapabilities":[{"MultiProtocol":{"afi":"Ipv4","safi":"Unicast"}},"FourOctetAsNumber","RouteRefresh"]}}
+{"NbrTx":{"UpdateCapabilities":[{"MultiProtocol":{"afi":"Ipv6","safi":"Unicast"}},"FourOctetAsNumber","RouteRefresh"]}}

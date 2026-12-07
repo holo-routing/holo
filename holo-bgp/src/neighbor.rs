@@ -77,6 +77,8 @@ pub struct Neighbor {
     pub state: fsm::State,
     pub peer_type: PeerType,
     pub conn_info: Option<TcpConnInfo>,
+    // Interface of the directly connected session, if known.
+    pub session_ifindex: Option<u32>,
     pub conn_origin: Option<ConnOrigin>,
     pub colliding: Option<CollidingConn>,
     pub shared_subnet: bool,
@@ -315,6 +317,7 @@ impl Neighbor {
             state: fsm::State::Idle,
             peer_type,
             conn_info: None,
+            session_ifindex: None,
             conn_origin: None,
             colliding: None,
             shared_subnet: false,
@@ -996,6 +999,25 @@ impl Neighbor {
 
     // Initializes the BGP session.
     fn session_init(&mut self, instance: &mut InstanceUpView<'_>) {
+        // Cache the session interface for link-local nexthops.
+        let local_addr = self.conn_info.as_ref().unwrap().local_addr;
+        let mut ifindices =
+            instance.system.interfaces.values().filter_map(|iface| {
+                (iface.operative
+                    && iface.ifindex != 0
+                    && iface
+                        .addresses
+                        .iter()
+                        .any(|addr| addr.ip() == local_addr)
+                    && iface
+                        .addresses
+                        .iter()
+                        .any(|subnet| subnet.contains(self.remote_addr)))
+                .then_some(iface.ifindex)
+            });
+        self.session_ifindex =
+            ifindices.next().filter(|_| ifindices.next().is_none());
+
         // Compute the negotiated capabilities.
         self.capabilities_nego = self
             .capabilities_adv
@@ -1040,6 +1062,7 @@ impl Neighbor {
 
         // Release all resources.
         self.conn_info = None;
+        self.session_ifindex = None;
         self.conn_origin = None;
         self.colliding = None;
         self.identifier = None;

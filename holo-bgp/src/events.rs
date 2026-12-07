@@ -901,6 +901,7 @@ where
             prefix,
             dest,
             best_route.clone(),
+            neighbors,
             &updated_nexthops,
             selection_cfg,
             mpath_cfg,

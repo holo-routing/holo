@@ -6,7 +6,7 @@
 
 use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::southbound::{
-    Nexthop, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
+    Nexthop, RibId, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
 };
 
 use crate::route::{Route, RouteType};
@@ -41,6 +41,7 @@ pub(crate) fn route_install<V>(
             labels: Default::default(),
         }]
         .into(),
+        rib: RibId::Main,
     };
 
     // Send message.
@@ -60,6 +61,7 @@ where
     let msg = RouteKeyMsg {
         protocol: V::PROTOCOL,
         prefix: route.prefix.into(),
+        rib: RibId::Main,
     };
 
     // Send message.

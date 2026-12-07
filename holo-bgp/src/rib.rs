@@ -14,6 +14,7 @@ use std::time::Instant;
 use holo_utils::bgp::RouteType;
 use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::protocol::Protocol;
+use holo_utils::southbound::Nexthop;
 use prefix_trie::map::PrefixMap;
 use serde::{Deserialize, Serialize};
 
@@ -137,7 +138,7 @@ pub struct LocalRoute {
     // if any.
     pub client_cluster_id: Option<Ipv4Addr>,
     pub last_modified: Instant,
-    pub nexthops: Option<Box<[IpAddr]>>,
+    pub nexthops: Option<Box<[Nexthop]>>,
 }
 
 // A route at a single policy stage.
@@ -872,12 +873,45 @@ where
 
 // ===== helper functions =====
 
+fn nexthop_ifindex(origin: RouteOrigin, neighbors: &Neighbors) -> Option<u32> {
+    let RouteOrigin::Neighbor { remote_addr, .. } = origin else {
+        return None;
+    };
+    neighbors.get(&remote_addr)?.session_ifindex
+}
+
+fn compute_nexthop<A>(
+    attrs: &BaseAttrs,
+    origin: RouteOrigin,
+    neighbors: &Neighbors,
+) -> Option<Nexthop>
+where
+    A: AddressFamily,
+{
+    let addr = A::nexthop_rx_extract(attrs);
+    if matches!(addr, IpAddr::V6(addr) if addr.is_unicast_link_local()) {
+        let ifindex = nexthop_ifindex(origin, neighbors)?;
+        Some(Nexthop::Address {
+            ifindex,
+            addr,
+            labels: Default::default(),
+        })
+    } else {
+        Some(Nexthop::Recursive {
+            addr,
+            labels: Default::default(),
+            resolved: Default::default(),
+        })
+    }
+}
+
 fn compute_nexthops<A>(
     dest: &Destination,
     best_route: &BestRoute,
+    neighbors: &Neighbors,
     selection_cfg: &RouteSelectionCfg,
     mpath_cfg: &MultipathCfg,
-) -> Option<Box<[IpAddr]>>
+) -> Option<Box<[Nexthop]>>
 where
     A: AddressFamily,
 {
@@ -888,8 +922,12 @@ where
 
     // If multipath isn't enabled, return the nexthop of the best route.
     if !mpath_cfg.enabled {
-        let nexthop = A::nexthop_rx_extract(&best_route.attrs.base.value);
-        return Some([nexthop].into());
+        let nexthop = compute_nexthop::<A>(
+            &best_route.attrs.base.value,
+            best_route.origin,
+            neighbors,
+        );
+        return Some(nexthop.into_iter().collect());
     }
 
     // Otherwise, return as many ECMP nexthops as allowed by the configuration.
@@ -910,10 +948,17 @@ where
                 attrs: &route.attrs,
                 igp_cost: selection.igp_cost,
             };
-            (selection.is_eligible()
-                && route_ref.compare(&best_ref, selection_cfg, Some(mpath_cfg))
-                    == RouteCompare::MultipathEqual)
-                .then(|| route.nexthop::<A>())
+            if !selection.is_eligible()
+                || route_ref.compare(&best_ref, selection_cfg, Some(mpath_cfg))
+                    != RouteCompare::MultipathEqual
+            {
+                return None;
+            }
+            compute_nexthop::<A>(
+                &route.attrs.base.value,
+                adj_in.origin,
+                neighbors,
+            )
         })
         .collect::<Vec<_>>();
     nexthops.sort_unstable();
@@ -996,8 +1041,14 @@ where
         // Get interior cost to the route's nexthop.
         if !cand.origin.is_local() {
             let nexthop = A::nexthop_rx_extract(&cand.attrs.base.value);
-            cand.selection.igp_cost =
-                nht.get(&nexthop).and_then(|nht| nht.metric);
+            cand.selection.igp_cost = if matches!(
+                nexthop,
+                IpAddr::V6(addr) if addr.is_unicast_link_local()
+            ) {
+                nexthop_ifindex(cand.origin, neighbors).map(|_| 0)
+            } else {
+                nht.get(&nexthop).and_then(|nht| nht.metric)
+            };
             if cand.selection.igp_cost.is_none() {
                 cand.selection.ineligible_reason =
                     Some(RouteIneligibleReason::Unresolvable);
@@ -1061,6 +1112,7 @@ pub(crate) fn loc_rib_update<A>(
     prefix: A::IpNetwork,
     dest: &mut Destination,
     best_route: Option<Box<BestRoute>>,
+    neighbors: &Neighbors,
     updated_nexthops: &BTreeSet<IpAddr>,
     selection_cfg: &RouteSelectionCfg,
     mpath_cfg: &MultipathCfg,
@@ -1077,8 +1129,13 @@ where
         }
 
         // Compute route nexthops, considering multipath configuration.
-        let nexthops =
-            compute_nexthops::<A>(dest, &best_route, selection_cfg, mpath_cfg);
+        let nexthops = compute_nexthops::<A>(
+            dest,
+            &best_route,
+            neighbors,
+            selection_cfg,
+            mpath_cfg,
+        );
 
         // Get the administrative distance of the route.
         let distance = match best_route.route_type {
@@ -1098,9 +1155,12 @@ where
             // any of its nexthops has changed.
             if !local_route.origin.is_local()
                 && let Some(nexthops) = nexthops
-                && nexthops
-                    .iter()
-                    .any(|nexthop| updated_nexthops.contains(nexthop))
+                && nexthops.iter().any(|nexthop| match nexthop {
+                    Nexthop::Recursive { addr, .. } => {
+                        updated_nexthops.contains(addr)
+                    }
+                    _ => false,
+                })
             {
                 ibus::tx::route_install(ibus_tx, prefix, local_route, distance);
             }

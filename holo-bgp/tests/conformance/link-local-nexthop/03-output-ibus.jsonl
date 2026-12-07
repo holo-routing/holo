@@ -1,0 +1,2 @@
+{"RouteIpAdd":{"protocol":"bgp","prefix":"2001:db8:100::/64","distance":20,"metric":0,"tag":null,"nexthops":[{"Address":{"ifindex":11238,"addr":"fe80::2","labels":[]}}]}}
+{"RouteIpDel":{"protocol":"bgp","prefix":"2001:db8:102::/64"}}

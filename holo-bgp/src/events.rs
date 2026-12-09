@@ -515,7 +515,7 @@ fn process_nbr_unreach_prefixes<A>(
             continue;
         };
         if let Some(route) = adj_rib.remove_in(counters) {
-            let nexthop = route.nexthop::<A>();
+            let nexthop = route.tracking_addr();
             rib::nexthop_untrack(&mut table.nht, &prefix, nexthop, ibus_tx);
         }
 
@@ -651,8 +651,8 @@ where
                     let route = Route::new(route_attrs.clone(), now);
                     let old_nexthop = adj_rib
                         .in_post()
-                        .map(|(route, _)| route.nexthop::<A>());
-                    let nexthop = route.nexthop::<A>();
+                        .map(|(route, _)| route.tracking_addr());
+                    let nexthop = route.tracking_addr();
                     if adj_rib.update_in_post(route).is_some() {
                         rib::nexthop_retrack(
                             nht,
@@ -666,7 +666,7 @@ where
                 // The route was rejected by the import policies.
                 None => {
                     if let Some(route) = adj_rib.remove_in_post() {
-                        let nexthop = route.nexthop::<A>();
+                        let nexthop = route.tracking_addr();
                         rib::nexthop_untrack(nht, &prefix, nexthop, ibus_tx);
                     }
                 }
@@ -902,6 +902,7 @@ where
             dest,
             best_route.clone(),
             &updated_nexthops,
+            neighbors,
             selection_cfg,
             mpath_cfg,
             &instance.config.distance,

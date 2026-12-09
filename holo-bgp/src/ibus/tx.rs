@@ -13,7 +13,7 @@ use holo_utils::southbound::{
 };
 use ipnetwork::IpNetwork;
 
-use crate::rib::LocalRoute;
+use crate::rib::{LocalNexthop, LocalRoute};
 
 // ===== global functions =====
 
@@ -43,10 +43,17 @@ pub(crate) fn route_install(
         .nexthops
         .iter()
         .flat_map(|nexthops| nexthops.iter())
-        .map(|nexthop| Nexthop::Recursive {
-            addr: *nexthop,
-            labels: Default::default(),
-            resolved: Default::default(),
+        .map(|nexthop| match *nexthop {
+            LocalNexthop::Address { ifindex, addr } => Nexthop::Address {
+                ifindex,
+                addr: addr.into(),
+                labels: Default::default(),
+            },
+            LocalNexthop::Recursive { addr } => Nexthop::Recursive {
+                addr,
+                labels: Default::default(),
+                resolved: Default::default(),
+            },
         })
         .collect::<Vec<_>>();
 

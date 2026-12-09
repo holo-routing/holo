@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 //
 
+use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr};
 
 use holo_utils::bgp::RouteType;
@@ -55,11 +56,13 @@ pub(crate) fn process_iface_update(
 ) {
     let operative = msg.flags.contains(InterfaceFlags::OPERATIVE);
     let iface = instance.system.interfaces.entry(msg.ifname).or_default();
+    iface.ifindex = msg.ifindex;
     let was_operative = std::mem::replace(&mut iface.operative, operative);
     if was_operative && !operative {
         let subnets = iface.addresses.iter().copied().collect::<Vec<_>>();
         fast_external_failover(instance, &subnets);
     }
+    refresh_peer_interfaces(instance);
 }
 
 pub(crate) fn process_iface_del(instance: &mut Instance, ifname: String) {
@@ -69,12 +72,14 @@ pub(crate) fn process_iface_del(instance: &mut Instance, ifname: String) {
         let subnets = iface.addresses.into_iter().collect::<Vec<_>>();
         fast_external_failover(instance, &subnets);
     }
+    refresh_peer_interfaces(instance);
 }
 
 pub(crate) fn process_addr_add(instance: &mut Instance, msg: AddressMsg) {
     if let Some(iface) = instance.system.interfaces.get_mut(&msg.ifname) {
         iface.addresses.insert(msg.addr);
     }
+    refresh_peer_interfaces(instance);
 }
 
 pub(crate) fn process_addr_del(instance: &mut Instance, msg: AddressMsg) {
@@ -83,6 +88,7 @@ pub(crate) fn process_addr_del(instance: &mut Instance, msg: AddressMsg) {
         && iface.operative
     {
         fast_external_failover(instance, &[msg.addr]);
+        refresh_peer_interfaces(instance);
     }
 }
 
@@ -126,6 +132,52 @@ pub(crate) fn process_route_del(instance: &mut Instance, msg: RouteKeyMsg) {
 }
 
 // ===== helper functions =====
+
+// Updates the interface shared with each established neighbor, after an
+// interface or address change. The IPv6 routes received from the neighbors
+// whose interface changed are then reevaluated.
+fn refresh_peer_interfaces(instance: &mut Instance) {
+    let Some((instance, neighbors)) = instance.as_up() else {
+        return;
+    };
+
+    // Update the interface of each established neighbor, keeping track of
+    // the neighbors whose interface changed.
+    let mut changed = BTreeSet::new();
+    for nbr in neighbors
+        .values_mut()
+        .filter(|n| n.state == fsm::State::Established)
+    {
+        let ifindex = nbr
+            .conn_info
+            .as_ref()
+            .and_then(|conn| instance.system.peer_ifindex(conn));
+        if nbr.ifindex != ifindex {
+            nbr.ifindex = ifindex;
+            changed.insert(nbr.index);
+        }
+    }
+    if changed.is_empty() {
+        return;
+    }
+
+    // Reevaluate the IPv6 routes received from those neighbors, as they
+    // might use link-local next hops, which are installed on the interface
+    // of the neighbor.
+    let table = &mut instance.state.rib.tables.ipv6_unicast;
+    table.queued_prefixes.extend(
+        table
+            .prefixes
+            .iter()
+            .filter(|(_, dest)| {
+                dest.adj_rib.iter().any(|(index, adj_rib)| {
+                    changed.contains(index) && adj_rib.in_post().is_some()
+                })
+            })
+            .map(|(prefix, _)| prefix),
+    );
+    instance.state.schedule_decision_process(instance.tx);
+}
 
 // Brings down the sessions of the directly connected external neighbors that
 // the given subnets reached, now that they are gone, and that no other

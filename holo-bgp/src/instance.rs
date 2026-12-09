@@ -16,7 +16,7 @@ use holo_utils::ibus::IbusMsg;
 use holo_utils::ip::AddressFamily;
 use holo_utils::policy::PolicyType;
 use holo_utils::protocol::Protocol;
-use holo_utils::socket::TcpListener;
+use holo_utils::socket::{TcpConnInfo, TcpListener};
 use holo_utils::task::{Task, TimeoutTask, protocol_select};
 use ipnetwork::IpNetwork;
 use tokio::sync::mpsc;
@@ -67,6 +67,8 @@ pub struct InstanceSys {
 // What the system reports of an interface.
 #[derive(Debug, Default)]
 pub struct InterfaceSys {
+    // Interface index.
+    pub ifindex: u32,
     // Whether the interface is operational.
     pub operative: bool,
     // Addresses configured on the interface.
@@ -152,6 +154,25 @@ pub struct InstanceUpView<'a> {
 // ===== impl InstanceSys =====
 
 impl InstanceSys {
+    // Returns the ifindex of the operational interface that has the local
+    // address of the given connection, on a subnet that also contains the
+    // remote address.
+    //
+    // Link-local next hops received from the peer are installed on this
+    // interface, since a link-local address alone doesn't identify a link.
+    pub(crate) fn peer_ifindex(&self, conn: &TcpConnInfo) -> Option<u32> {
+        self.interfaces
+            .values()
+            .filter(|iface| iface.operative)
+            .find(|iface| {
+                iface.addresses.iter().any(|subnet| {
+                    subnet.ip() == conn.local_addr
+                        && subnet.contains(conn.remote_addr)
+                })
+            })
+            .map(|iface| iface.ifindex)
+    }
+
     // Returns whether the given address is on the subnet of an operational
     // interface.
     pub(crate) fn is_connected(&self, addr: IpAddr) -> bool {

@@ -16,7 +16,7 @@ use holo_utils::ibus::IbusMsg;
 use holo_utils::ip::AddressFamily;
 use holo_utils::policy::PolicyType;
 use holo_utils::protocol::Protocol;
-use holo_utils::socket::TcpListener;
+use holo_utils::socket::{TcpConnInfo, TcpListener};
 use holo_utils::task::{Task, TimeoutTask, protocol_select};
 use ipnetwork::IpNetwork;
 use tokio::sync::mpsc;
@@ -67,6 +67,7 @@ pub struct InstanceSys {
 // What the system reports of an interface.
 #[derive(Debug, Default)]
 pub struct InterfaceSys {
+    pub ifindex: u32,
     // Whether the interface is operational.
     pub operative: bool,
     // Addresses configured on the interface.
@@ -152,6 +153,32 @@ pub struct InstanceUpView<'a> {
 // ===== impl InstanceSys =====
 
 impl InstanceSys {
+    // A link-local next hop needs the link shared with the advertising peer.
+    // Use both TCP endpoints so overlapping connected prefixes on other links
+    // don't supply the scope. If the link is ambiguous, use the global hop.
+    pub(crate) fn peer_ifindex(&self, conn: &TcpConnInfo) -> Option<u32> {
+        if let Some(index) = conn.scope_id {
+            return self
+                .interfaces
+                .values()
+                .any(|i| i.operative && i.ifindex == index)
+                .then_some(index);
+        }
+        let mut links = self.interfaces.values().filter(|iface| {
+            iface.operative
+                && iface
+                    .addresses
+                    .iter()
+                    .any(|net| net.ip() == conn.local_addr)
+                && iface
+                    .addresses
+                    .iter()
+                    .any(|net| net.contains(conn.remote_addr))
+        });
+        let index = links.next()?.ifindex;
+        links.next().is_none().then_some(index)
+    }
+
     // Returns whether the given address is on the subnet of an operational
     // interface.
     pub(crate) fn is_connected(&self, addr: IpAddr) -> bool {

@@ -9,7 +9,7 @@ use std::net::IpAddr;
 use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::protocol::Protocol;
 use holo_utils::southbound::{
-    Nexthop, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
+    RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
 };
 use ipnetwork::IpNetwork;
 
@@ -31,18 +31,6 @@ pub(crate) fn route_install(
     route: &LocalRoute,
     distance: u8,
 ) {
-    // Fill-in nexthops.
-    let nexthops = route
-        .nexthops
-        .iter()
-        .flat_map(|nexthops| nexthops.iter())
-        .map(|nexthop| Nexthop::Recursive {
-            addr: *nexthop,
-            labels: Default::default(),
-            resolved: Default::default(),
-        })
-        .collect::<Vec<_>>();
-
     // Install route.
     let msg = RouteMsg {
         protocol: Protocol::BGP,
@@ -52,7 +40,7 @@ pub(crate) fn route_install(
         metric: route.attrs.base.value.med.unwrap_or(0),
         tag: None,
         opaque_attrs: RouteOpaqueAttrs::None,
-        nexthops,
+        nexthops: route.nexthops.as_deref().unwrap_or_default().to_vec(),
     };
     ibus_tx.route_ip_add(msg);
 }

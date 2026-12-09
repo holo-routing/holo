@@ -33,6 +33,8 @@ pub struct TcpConnInfo {
     pub local_port: u16,
     pub remote_addr: IpAddr,
     pub remote_port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope_id: Option<u32>,
 }
 
 #[derive(Debug)]

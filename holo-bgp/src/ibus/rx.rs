@@ -55,11 +55,16 @@ pub(crate) fn process_iface_update(
 ) {
     let operative = msg.flags.contains(InterfaceFlags::OPERATIVE);
     let iface = instance.system.interfaces.entry(msg.ifname).or_default();
+    let old_index = std::mem::replace(&mut iface.ifindex, msg.ifindex);
     let was_operative = std::mem::replace(&mut iface.operative, operative);
+    if was_operative == operative && old_index == msg.ifindex {
+        return;
+    }
     if was_operative && !operative {
         let subnets = iface.addresses.iter().copied().collect::<Vec<_>>();
         fast_external_failover(instance, &subnets);
     }
+    refresh_peer_interfaces(instance);
 }
 
 pub(crate) fn process_iface_del(instance: &mut Instance, ifname: String) {
@@ -69,11 +74,15 @@ pub(crate) fn process_iface_del(instance: &mut Instance, ifname: String) {
         let subnets = iface.addresses.into_iter().collect::<Vec<_>>();
         fast_external_failover(instance, &subnets);
     }
+    refresh_peer_interfaces(instance);
 }
 
 pub(crate) fn process_addr_add(instance: &mut Instance, msg: AddressMsg) {
-    if let Some(iface) = instance.system.interfaces.get_mut(&msg.ifname) {
-        iface.addresses.insert(msg.addr);
+    if let Some(iface) = instance.system.interfaces.get_mut(&msg.ifname)
+        && iface.addresses.insert(msg.addr)
+        && iface.operative
+    {
+        refresh_peer_interfaces(instance);
     }
 }
 
@@ -83,6 +92,7 @@ pub(crate) fn process_addr_del(instance: &mut Instance, msg: AddressMsg) {
         && iface.operative
     {
         fast_external_failover(instance, &[msg.addr]);
+        refresh_peer_interfaces(instance);
     }
 }
 
@@ -126,6 +136,39 @@ pub(crate) fn process_route_del(instance: &mut Instance, msg: RouteKeyMsg) {
 }
 
 // ===== helper functions =====
+
+// Only peers whose scope changed need their IPv6 routes reconsidered.
+fn refresh_peer_interfaces(instance: &mut Instance) {
+    let Some((instance, neighbors)) = instance.as_up() else {
+        return;
+    };
+    let table = &mut instance.state.rib.tables.ipv6_unicast;
+    let mut changed = std::collections::BTreeSet::new();
+    for nbr in neighbors
+        .values_mut()
+        .filter(|n| n.state == fsm::State::Established)
+    {
+        let index = nbr
+            .conn_info
+            .as_ref()
+            .and_then(|conn| instance.system.peer_ifindex(conn));
+        if std::mem::replace(&mut nbr.ifindex, index) != index {
+            changed.insert(nbr.index);
+        }
+    }
+    if !changed.is_empty() {
+        table.queued_prefixes.extend(
+            table
+                .prefixes
+                .iter()
+                .filter(|(_, dest)| {
+                    dest.adj_rib.keys().any(|index| changed.contains(index))
+                })
+                .map(|(prefix, _)| prefix),
+        );
+        instance.state.schedule_decision_process(instance.tx);
+    }
+}
 
 // Brings down the sessions of the directly connected external neighbors that
 // the given subnets reached, now that they are gone, and that no other

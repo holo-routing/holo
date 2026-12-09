@@ -475,6 +475,14 @@ impl TcpStreamExt for TcpStream {
             local_port: local_addr.port(),
             remote_addr: remote_addr.ip(),
             remote_port: remote_addr.port(),
+            scope_id: [remote_addr, local_addr].into_iter().find_map(|addr| {
+                match addr {
+                    SocketAddr::V6(v6) if v6.scope_id() != 0 => {
+                        Some(v6.scope_id())
+                    }
+                    _ => None,
+                }
+            }),
         })
     }
 }

@@ -46,9 +46,6 @@ pub trait AddressFamily: Sized {
         queues: &mut NeighborUpdateQueues,
     ) -> &mut NeighborUpdateQueue<Self>;
 
-    // Extract the next hop IP address from the received BGP attributes.
-    fn nexthop_rx_extract(attrs: &BaseAttrs) -> IpAddr;
-
     // Modify the next hop(s) for transmission.
     fn nexthop_tx_change(
         nbr: &Neighbor,
@@ -84,10 +81,6 @@ impl AddressFamily for Ipv4Unicast {
         queues: &mut NeighborUpdateQueues,
     ) -> &mut NeighborUpdateQueue<Self> {
         &mut queues.ipv4_unicast
-    }
-
-    fn nexthop_rx_extract(attrs: &BaseAttrs) -> IpAddr {
-        attrs.nexthop.unwrap()
     }
 
     fn nexthop_tx_change(
@@ -195,13 +188,6 @@ impl AddressFamily for Ipv6Unicast {
         queues: &mut NeighborUpdateQueues,
     ) -> &mut NeighborUpdateQueue<Self> {
         &mut queues.ipv6_unicast
-    }
-
-    fn nexthop_rx_extract(attrs: &BaseAttrs) -> IpAddr {
-        attrs
-            .ll_nexthop
-            .map(IpAddr::from)
-            .unwrap_or(attrs.nexthop.unwrap())
     }
 
     fn nexthop_tx_change(

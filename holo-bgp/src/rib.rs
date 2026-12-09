@@ -14,6 +14,7 @@ use std::time::Instant;
 use holo_utils::bgp::RouteType;
 use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::protocol::Protocol;
+use holo_utils::southbound::Nexthop;
 use prefix_trie::map::PrefixMap;
 use serde::{Deserialize, Serialize};
 
@@ -137,7 +138,7 @@ pub struct LocalRoute {
     // if any.
     pub client_cluster_id: Option<Ipv4Addr>,
     pub last_modified: Instant,
-    pub nexthops: Option<Box<[IpAddr]>>,
+    pub nexthops: Option<Box<[Nexthop]>>,
 }
 
 // A route at a single policy stage.
@@ -423,11 +424,9 @@ impl Route {
         }
     }
 
-    pub(crate) fn nexthop<A>(&self) -> IpAddr
-    where
-        A: AddressFamily,
-    {
-        A::nexthop_rx_extract(&self.attrs.base.value)
+    // Track the global hop for recursion when no usable link-local scope exists.
+    pub(crate) fn tracking_addr(&self) -> IpAddr {
+        self.attrs.base.value.nexthop.unwrap()
     }
 }
 
@@ -872,15 +871,52 @@ where
 
 // ===== helper functions =====
 
-fn compute_nexthops<A>(
+fn forwarding_nexthop(
+    attrs: &BaseAttrs,
+    ifindex: Option<u32>,
+) -> Option<Nexthop> {
+    let addr = attrs.nexthop?;
+    if let IpAddr::V6(v6) = addr {
+        let link_local = attrs
+            .ll_nexthop
+            .filter(|a| a.is_unicast_link_local())
+            .or_else(|| v6.is_unicast_link_local().then_some(v6));
+        if let (Some(ll), Some(ifindex)) = (link_local, ifindex) {
+            return Some(Nexthop::Address {
+                ifindex,
+                addr: ll.into(),
+                labels: Default::default(),
+            });
+        }
+        if v6.is_unicast_link_local() {
+            return None;
+        }
+    }
+    Some(Nexthop::Recursive {
+        addr,
+        labels: Default::default(),
+        resolved: Default::default(),
+    })
+}
+
+fn peer_nexthop(
+    attrs: &BaseAttrs,
+    origin: RouteOrigin,
+    neighbors: &Neighbors,
+) -> Option<Nexthop> {
+    let RouteOrigin::Neighbor { remote_addr, .. } = origin else {
+        return None;
+    };
+    forwarding_nexthop(attrs, neighbors.get(&remote_addr)?.ifindex)
+}
+
+fn compute_nexthops(
     dest: &Destination,
     best_route: &BestRoute,
     selection_cfg: &RouteSelectionCfg,
     mpath_cfg: &MultipathCfg,
-) -> Option<Box<[IpAddr]>>
-where
-    A: AddressFamily,
-{
+    neighbors: &Neighbors,
+) -> Option<Box<[Nexthop]>> {
     // Handle locally originated routes.
     if best_route.origin.is_local() {
         return None;
@@ -888,7 +924,11 @@ where
 
     // If multipath isn't enabled, return the nexthop of the best route.
     if !mpath_cfg.enabled {
-        let nexthop = A::nexthop_rx_extract(&best_route.attrs.base.value);
+        let nexthop = peer_nexthop(
+            &best_route.attrs.base.value,
+            best_route.origin,
+            neighbors,
+        )?;
         return Some([nexthop].into());
     }
 
@@ -910,10 +950,13 @@ where
                 attrs: &route.attrs,
                 igp_cost: selection.igp_cost,
             };
-            (selection.is_eligible()
-                && route_ref.compare(&best_ref, selection_cfg, Some(mpath_cfg))
-                    == RouteCompare::MultipathEqual)
-                .then(|| route.nexthop::<A>())
+            if !selection.is_eligible()
+                || route_ref.compare(&best_ref, selection_cfg, Some(mpath_cfg))
+                    != RouteCompare::MultipathEqual
+            {
+                return None;
+            }
+            peer_nexthop(&route.attrs.base.value, adj_in.origin, neighbors)
         })
         .collect::<Vec<_>>();
     nexthops.sort_unstable();
@@ -995,9 +1038,17 @@ where
 
         // Get interior cost to the route's nexthop.
         if !cand.origin.is_local() {
-            let nexthop = A::nexthop_rx_extract(&cand.attrs.base.value);
-            cand.selection.igp_cost =
-                nht.get(&nexthop).and_then(|nht| nht.metric);
+            cand.selection.igp_cost = match peer_nexthop(
+                &cand.attrs.base.value,
+                cand.origin,
+                neighbors,
+            ) {
+                Some(Nexthop::Address { .. }) => Some(0),
+                Some(Nexthop::Recursive { addr, .. }) => {
+                    nht.get(&addr).and_then(|entry| entry.metric)
+                }
+                _ => None,
+            };
             if cand.selection.igp_cost.is_none() {
                 cand.selection.ineligible_reason =
                     Some(RouteIneligibleReason::Unresolvable);
@@ -1062,6 +1113,7 @@ pub(crate) fn loc_rib_update<A>(
     dest: &mut Destination,
     best_route: Option<Box<BestRoute>>,
     updated_nexthops: &BTreeSet<IpAddr>,
+    neighbors: &Neighbors,
     selection_cfg: &RouteSelectionCfg,
     mpath_cfg: &MultipathCfg,
     distance_cfg: &DistanceCfg,
@@ -1077,8 +1129,13 @@ where
         }
 
         // Compute route nexthops, considering multipath configuration.
-        let nexthops =
-            compute_nexthops::<A>(dest, &best_route, selection_cfg, mpath_cfg);
+        let nexthops = compute_nexthops(
+            dest,
+            &best_route,
+            selection_cfg,
+            mpath_cfg,
+            neighbors,
+        );
 
         // Get the administrative distance of the route.
         let distance = match best_route.route_type {
@@ -1098,9 +1155,12 @@ where
             // any of its nexthops has changed.
             if !local_route.origin.is_local()
                 && let Some(nexthops) = nexthops
-                && nexthops
-                    .iter()
-                    .any(|nexthop| updated_nexthops.contains(nexthop))
+                && nexthops.iter().any(|nexthop| match nexthop {
+                    Nexthop::Recursive { addr, .. } => {
+                        updated_nexthops.contains(addr)
+                    }
+                    _ => false,
+                })
             {
                 ibus::tx::route_install(ibus_tx, prefix, local_route, distance);
             }
@@ -1258,6 +1318,9 @@ pub(crate) fn nexthop_retrack<A>(
     if let Some(old_addr) = old_addr {
         nexthop_untrack(nht, &prefix, old_addr, ibus_tx);
     }
+    if matches!(addr, IpAddr::V6(v6) if v6.is_unicast_link_local()) {
+        return;
+    }
     let nht = nht.entry(addr).or_insert_with(|| {
         ibus::tx::nexthop_track(ibus_tx, addr);
         Default::default()
@@ -1292,5 +1355,171 @@ pub(crate) fn nexthop_untrack<A>(
             ibus::tx::nexthop_untrack(ibus_tx, addr);
             nht_e.remove();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use holo_utils::ibus::{IbusMsg, ibus_channels};
+    use holo_utils::socket::TcpConnInfo;
+
+    use super::*;
+    use crate::instance::{InstanceSys, InterfaceSys};
+
+    #[test]
+    fn install_link_local_nexthops_on_the_advertising_links() {
+        let mut system = InstanceSys::default();
+        let mut dest = Destination::default();
+        let mut attrs = AttrSetsCxt::default();
+        let mut neighbors = Neighbors::default();
+        // Two directly connected peers use the same link-local next hop.
+        // The unrelated interface sorts first and also has fe80::/64.
+        for (name, index, subnet) in
+            [("ix", 7, 3), ("wan0", 11, 1), ("wan1", 19, 2)]
+        {
+            let address = format!("2001:db8:{subnet}::1/64").parse().unwrap();
+            system.interfaces.insert(
+                name.into(),
+                InterfaceSys {
+                    ifindex: index,
+                    operative: true,
+                    addresses: [address, "fe80::a/64".parse().unwrap()].into(),
+                },
+            );
+        }
+        let ll = "fe80::1".parse().unwrap();
+        for subnet in [1, 2] {
+            let remote = format!("2001:db8:{subnet}::2").parse().unwrap();
+            let conn = TcpConnInfo {
+                local_addr: format!("2001:db8:{subnet}::1").parse().unwrap(),
+                remote_addr: remote,
+                local_port: 179,
+                remote_port: 50000,
+                scope_id: None,
+            };
+            neighbors.insert(remote, PeerType::External);
+            let peer = neighbors.get_mut(&remote).unwrap();
+            peer.ifindex = system.peer_ifindex(&conn);
+            let origin = RouteOrigin::Neighbor {
+                identifier: Ipv4Addr::new(192, 0, 2, subnet),
+                remote_addr: remote,
+            };
+            let route = Route::new(
+                attrs.get_route_attr_sets(&Attrs {
+                    base: BaseAttrs {
+                        nexthop: Some(remote),
+                        ll_nexthop: Some(ll),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+                Instant::now(),
+            );
+            let adj = dest.adj_rib.entry(peer.index).or_default();
+            adj.update_in_pre(
+                origin,
+                RouteType::External,
+                route.clone(),
+                &mut Default::default(),
+            );
+            adj.update_in_post(route);
+        }
+        let (bus, mut components) = ibus_channels();
+        let bus = IbusChannelsTx::with_client(
+            &bus,
+            tokio::sync::mpsc::unbounded_channel().0,
+        );
+        let mut routing = components.routing.try_recv().unwrap();
+        let cfg = RouteSelectionCfg::default();
+        for multipath in [false, true] {
+            let best = best_path::<Ipv6Unicast>(
+                &mut dest,
+                64512,
+                Ipv4Addr::LOCALHOST,
+                &neighbors,
+                &HashMap::new(),
+                &cfg,
+            );
+            loc_rib_update::<Ipv6Unicast>(
+                "::/0".parse().unwrap(),
+                &mut dest,
+                best,
+                &Default::default(),
+                &neighbors,
+                &cfg,
+                &MultipathCfg {
+                    enabled: multipath,
+                    ebgp_max_paths: 2,
+                    ..Default::default()
+                },
+                &Default::default(),
+                &Default::default(),
+                &bus,
+            );
+            let IbusMsg::RouteIpAdd(msg) = routing.rx.try_recv().unwrap()
+            else {
+                panic!("expected route installation")
+            };
+            let expected = if multipath { &[11, 19][..] } else { &[11][..] };
+            assert_eq!(
+                msg.nexthops,
+                expected
+                    .iter()
+                    .map(|&ifindex| Nexthop::Address {
+                        ifindex,
+                        addr: ll.into(),
+                        labels: Default::default()
+                    })
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn ambiguous_peer_requires_a_socket_scope() {
+        let local = "fe80::a".parse().unwrap();
+        let mut conn = TcpConnInfo {
+            local_addr: local,
+            remote_addr: "fe80::1".parse().unwrap(),
+            local_port: 179,
+            remote_port: 50000,
+            scope_id: None,
+        };
+        let mut system = InstanceSys::default();
+        for (name, index) in [("wan0", 11), ("wan1", 19)] {
+            system.interfaces.insert(
+                name.into(),
+                InterfaceSys {
+                    ifindex: index,
+                    operative: true,
+                    addresses: ["fe80::a/64".parse().unwrap()].into(),
+                },
+            );
+        }
+        assert_eq!(system.peer_ifindex(&conn), None);
+        conn.scope_id = Some(19);
+        assert_eq!(system.peer_ifindex(&conn), Some(19));
+        system.interfaces.get_mut("wan1").unwrap().operative = false;
+        assert_eq!(system.peer_ifindex(&conn), None);
+    }
+
+    #[test]
+    fn unscoped_link_local_uses_global_or_is_unusable() {
+        let global = "2001:db8::1".parse().unwrap();
+        let mut attrs = BaseAttrs {
+            nexthop: Some(global),
+            ll_nexthop: Some("fe80::1".parse().unwrap()),
+            ..Default::default()
+        };
+        assert!(
+            matches!(forwarding_nexthop(&attrs, None), Some(Nexthop::Recursive { addr, .. }) if addr == global)
+        );
+        attrs.nexthop = Some("fe80::1".parse().unwrap());
+        attrs.ll_nexthop = None;
+        assert_eq!(forwarding_nexthop(&attrs, None), None);
+        assert!(matches!(
+            forwarding_nexthop(&attrs, Some(11)),
+            Some(Nexthop::Address { ifindex: 11, .. })
+        ));
     }
 }

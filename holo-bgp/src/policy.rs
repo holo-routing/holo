@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use derive_new::new;
 use holo_utils::bgp::{AfiSafi, RouteType};
-use holo_utils::ip::IpNetworkKind;
+use holo_utils::ip::{IpAddrKind, IpNetworkKind};
 use holo_utils::policy::{
     BgpNexthop, BgpPolicyAction, BgpPolicyCondition, BgpSetCommMethod,
     BgpSetCommOptions, BgpSetMed, DefaultPolicyType, MatchSets,
@@ -193,6 +193,7 @@ fn process_policies<'a>(
             }
 
             process_stmt_action(
+                &prefix,
                 &mut rpinfo.to_mut().attrs,
                 action,
                 policy_type,
@@ -378,6 +379,7 @@ fn process_stmt_condition(
 // Processes a single action statement within a routing policy, updating the
 // route's attributes accordingly.
 fn process_stmt_action(
+    prefix: &IpNetwork,
     attrs: &mut Attrs,
     action: &PolicyAction,
     policy_type: PolicyType,
@@ -414,6 +416,15 @@ fn process_stmt_action(
             BgpPolicyAction::SetNexthop(set_nexthop) => {
                 match set_nexthop {
                     BgpNexthop::Addr(addr) => {
+                        // Ignore an address of another address family than
+                        // the route's. An IPv4 route can only have an IPv6
+                        // next hop with the extended next hop encoding of RFC
+                        // 8950, which isn't supported yet, and an IPv6 route
+                        // can't have an IPv4 next hop.
+                        if addr.address_family() != prefix.address_family() {
+                            return;
+                        }
+
                         attrs.base.nexthop = Some(*addr);
                     }
                     BgpNexthop::NexthopSelf => {

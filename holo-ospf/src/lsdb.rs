@@ -47,7 +47,6 @@ pub const LSA_INFINITY: u32 = 0x00ffffff;
 pub const LSA_INIT_SEQ_NO: u32 = 0x80000001;
 pub const LSA_MAX_SEQ_NO: u32 = 0x7fffffff;
 pub const LSA_RESERVED_SEQ_NO: u32 = 0x80000000;
-pub const LSA_MIN_INTERVAL: u64 = 5;
 pub const LSA_MIN_ARRIVAL: u64 = 1;
 pub const MAX_LINK_METRIC: u16 = 0xffff;
 
@@ -141,7 +140,7 @@ pub enum LsaOriginateEvent {
     NodeTagsChange,
 }
 
-// LSA whose origination was postponed by the MinLSInterval check.
+// LSA whose origination was postponed by the origination backoff.
 #[derive(Debug)]
 #[derive(new)]
 pub struct LsaDelayedOrig<V: Version> {
@@ -372,27 +371,6 @@ where
     }
 }
 
-// Checks if the given LSA was originated less than MinLSInterval seconds ago.
-fn lsa_min_orig_interval_check<V>(lse: &LsaEntry<V>) -> bool
-where
-    V: Version,
-{
-    if lse.flags.contains(LsaEntryFlags::RECEIVED) {
-        return false;
-    }
-
-    #[cfg(feature = "deterministic")]
-    {
-        false
-    }
-    #[cfg(not(feature = "deterministic"))]
-    {
-        lse.data.base_time.is_some_and(|lsa_base_time| {
-            lsa_base_time.elapsed().as_secs() < LSA_MIN_INTERVAL
-        })
-    }
-}
-
 // Installs the provided LSA to the specified LSDB.
 pub(crate) fn install<V>(
     instance: &mut InstanceUpView<'_, V>,
@@ -556,6 +534,11 @@ pub(crate) fn originate<V>(
         Debug::<V>::LsaOriginate(&lsa.hdr).log();
     }
 
+    // Update the origination backoff.
+    let cfg = &instance.config.lsa_generation;
+    let backoff = lsdb.orig_backoff.entry(lsa_key).or_default();
+    backoff.update(cfg, Instant::now());
+
     let lse_idx = install(instance, arenas, lsdb_idx, Arc::new(lsa));
 
     let lse = &mut arenas.lsa_entries[lse_idx];
@@ -619,12 +602,17 @@ pub(crate) fn originate_check<V>(
             return;
         }
 
-        // Perform the MinLSInterval check.
+        // Postpone the origination of the LSA according to its backoff. Only
+        // the first change after a quiet period is originated right away.
+        #[cfg(not(feature = "deterministic"))]
         if lsdb.delayed_orig.contains_key(&lsa_key)
-            || lsa_min_orig_interval_check(old_lse)
+            || lsdb.orig_backoff.get(&lsa_key).is_some_and(|backoff| {
+                let cfg = &instance.config.lsa_generation;
+                !backoff.is_quiet(cfg, Instant::now())
+            })
         {
             if instance.config.trace_opts.flooding {
-                Debug::<V>::LsaOriginateMinInterval(&old_lse.data.hdr).log();
+                Debug::<V>::LsaOriginateDelayed(&old_lse.data.hdr).log();
             }
 
             match lsdb.delayed_orig.entry(lsa_key) {
@@ -637,10 +625,16 @@ pub(crate) fn originate_check<V>(
                 }
                 hash_map::Entry::Vacant(v) => {
                     // Start timer to postpone originating the LSA.
+                    let cfg = &instance.config.lsa_generation;
+                    let delay = lsdb
+                        .orig_backoff
+                        .entry(lsa_key)
+                        .or_default()
+                        .next_delay(cfg, Instant::now());
                     let timeout = tasks::lsa_orig_delayed_timer(
                         lsdb_id,
                         lsa_key,
-                        old_lse.data.base_time,
+                        delay,
                         &instance.tx.protocol_input.lsa_orig_delayed_timer,
                     );
                     let ldo = LsaDelayedOrig::new(options, lsa_body, timeout);
@@ -715,6 +709,14 @@ pub(crate) fn flush<V>(
 
     if reason == LsaFlushReason::PrematureAging {
         assert!(lse.flags.contains(LsaEntryFlags::SELF_ORIGINATED));
+    }
+
+    // Flushing a self-originated LSA floods a new instance of it, so it counts
+    // toward its origination backoff.
+    if lse.flags.contains(LsaEntryFlags::SELF_ORIGINATED) {
+        let cfg = &instance.config.lsa_generation;
+        let backoff = lsdb.orig_backoff.entry(lse.data.hdr.key()).or_default();
+        backoff.update(cfg, Instant::now());
     }
 
     if instance.config.trace_opts.lsdb {

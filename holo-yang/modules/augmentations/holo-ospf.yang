@@ -706,4 +706,56 @@ module holo-ospf {
          Flexible Algorithms.";
     }
   }
+
+  augment "/rt:routing/rt:control-plane-protocols/"
+        + "rt:control-plane-protocol/ospf:ospf" {
+    description
+      "Augments OSPF with support for configuring the LSA origination
+       timers.";
+    container lsa-generation {
+      must "second-wait <= max-wait" {
+        error-message
+          "The second wait interval can't exceed the maximum wait interval.";
+      }
+      description
+        "LSA origination interval configuration. The intervals apply to
+         each LSA separately, and replace the fixed MinLSInterval.";
+      reference
+        "RFC 2328: OSPF Version 2, Appendix B (MinLSInterval)";
+      leaf initial-wait {
+        type uint16 {
+          range "10..1000";
+        }
+        default "50";
+        units "milliseconds";
+        description
+          "Minimum delay between a change to an LSA and the origination
+           of its new instance, used to group changes that occur close
+           together. The first change after a quiet period, and LSAs
+           that aren't in the LSDB, are originated right away.";
+      }
+      leaf second-wait {
+        type uint16 {
+          range "100..10000";
+        }
+        default "200";
+        units "milliseconds";
+        description
+          "Initial hold-time between consecutive instances of an LSA. It
+           applies from the second instance after a quiet period, and
+           doubles with every new instance up to max-wait.";
+      }
+      leaf max-wait {
+        type uint16 {
+          range "1000..30000";
+        }
+        default "5000";
+        units "milliseconds";
+        description
+          "Maximum hold-time between consecutive instances of an LSA.
+           The hold-time is reset once no new instance of the LSA has
+           been originated for twice this interval.";
+      }
+    }
+  }
 }

@@ -39,16 +39,22 @@ impl LsBackoff {
             .max(cfg.initial_wait)
     }
 
+    // Returns whether nothing was generated for twice the maximum wait, which
+    // resets the backoff.
+    pub fn is_quiet(&self, cfg: &LsBackoffCfg, now: Instant) -> bool {
+        self.last
+            .is_none_or(|last| now.duration_since(last) > 2 * cfg.max_wait)
+    }
+
     // Updates the backoff after a new generation.
     pub fn update(&mut self, cfg: &LsBackoffCfg, now: Instant) {
         // Update the hold-time.
-        self.doublings = match self.last {
-            // Apply exponential backoff.
-            Some(last) if now.duration_since(last) <= 2 * cfg.max_wait => {
-                self.doublings + 1
-            }
+        self.doublings = if self.is_quiet(cfg, now) {
             // First generation, or first one after a quiet period.
-            _ => 0,
+            0
+        } else {
+            // Apply exponential backoff.
+            self.doublings + 1
         };
 
         // Update time of last generation.
@@ -115,12 +121,15 @@ mod tests {
         let cfg = config();
         let mut backoff = LsBackoff::default();
         let now = Instant::now();
+        assert!(backoff.is_quiet(&cfg, now));
 
         backoff.update(&cfg, now);
         backoff.update(&cfg, now);
         assert_eq!(backoff.next_delay(&cfg, now), ms(400));
+        assert!(!backoff.is_quiet(&cfg, now + ms(10000)));
 
         let now = now + ms(10001);
+        assert!(backoff.is_quiet(&cfg, now));
         assert_eq!(backoff.next_delay(&cfg, now), ms(50));
         backoff.update(&cfg, now);
         assert_eq!(backoff.next_delay(&cfg, now), ms(200));

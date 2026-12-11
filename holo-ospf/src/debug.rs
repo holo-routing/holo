@@ -77,7 +77,7 @@ pub enum Debug<'a, V: Version> {
     // LSDB maintenance
     LsaInstall(&'a V::LsaHdr),
     LsaOriginate(&'a V::LsaHdr),
-    LsaOriginateMinInterval(&'a V::LsaHdr),
+    LsaOriginateDelayed(&'a V::LsaHdr),
     LsaFlush(&'a V::LsaHdr, LsaFlushReason),
     LsaRefresh(&'a V::LsaHdr),
     // SPF
@@ -302,7 +302,7 @@ where
             }
             Debug::LsaInstall(lsa_hdr)
             | Debug::LsaOriginate(lsa_hdr)
-            | Debug::LsaOriginateMinInterval(lsa_hdr)
+            | Debug::LsaOriginateDelayed(lsa_hdr)
             | Debug::LsaRefresh(lsa_hdr) => {
                 // Parent span(s): ospf-instance
                 debug!(?lsa_hdr, "{}", self);
@@ -476,11 +476,8 @@ where
             Debug::LsaOriginate(..) => {
                 write!(f, "originating LSA")
             }
-            Debug::LsaOriginateMinInterval(..) => {
-                write!(
-                    f,
-                    "postponing LSA origination due to the MinLSInterval check"
-                )
+            Debug::LsaOriginateDelayed(..) => {
+                write!(f, "postponing LSA origination")
             }
             Debug::LsaFlush(..) => {
                 write!(f, "flushing LSA")

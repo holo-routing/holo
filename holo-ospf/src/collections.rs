@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use enum_as_inner::EnumAsInner;
 use generational_arena::Index;
+use holo_utils::ls_backoff::LsBackoff;
 use holo_utils::task::IntervalTask;
 use serde::{Deserialize, Serialize};
 
@@ -83,8 +84,9 @@ pub struct Lsdb<V: Version> {
     // List of MaxAge LSAs.
     pub maxage_lsas: HashSet<LsaEntryIndex>,
     maxage_sweeper: Option<IntervalTask>,
-    // List of LSAs whose origination was delayed due to the MinLSInterval
-    // check.
+    // Origination backoff of self-originated LSAs.
+    pub orig_backoff: HashMap<LsaKey<V::LsaType>, LsBackoff>,
+    // List of LSAs whose origination was delayed by their backoff.
     pub delayed_orig: HashMap<LsaKey<V::LsaType>, LsaDelayedOrig<V>>,
     // List of LSAs whose sequence number is wrapping.
     pub seqno_wrapping: HashMap<LsaKey<V::LsaType>, Lsa<V>>,
@@ -908,6 +910,7 @@ where
         self.tree.clear();
         self.maxage_lsas.clear();
         self.maxage_sweeper = None;
+        self.orig_backoff.clear();
         self.delayed_orig.clear();
         self.seqno_wrapping.clear();
         self.lsa_count = 0;
@@ -1132,6 +1135,7 @@ where
             tree: BTreeMap::new(),
             maxage_lsas: Default::default(),
             maxage_sweeper: Default::default(),
+            orig_backoff: Default::default(),
             delayed_orig: Default::default(),
             seqno_wrapping: Default::default(),
             next_id: Default::default(),

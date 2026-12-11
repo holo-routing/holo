@@ -15,6 +15,7 @@ use holo_northbound::error::{ApplyError, ValidationError};
 use holo_utils::bfd;
 use holo_utils::crypto::CryptoAlgo;
 use holo_utils::ip::{AddressFamily, IpAddrKind, IpNetworkKind};
+use holo_utils::ls_backoff::LsBackoffCfg;
 use holo_utils::protocol::Protocol;
 use holo_utils::spf_delay::SpfDelayCfg;
 use holo_utils::yang::{DataNodeRefExt, DataTreeExt};
@@ -87,6 +88,7 @@ pub struct InstanceCfg {
     pub gr: InstanceGrCfg,
     pub max_paths: u16,
     pub spf_delay: SpfDelayCfg,
+    pub lsa_generation: LsBackoffCfg,
     pub stub_router: bool,
     pub node_tags: BTreeSet<u32>,
     pub extended_lsa: bool,
@@ -310,6 +312,9 @@ where
         ConfigChange::SpfControlIetfSpfDelayTimeToLearn(time_to_learn) => {
             instance.config.spf_delay.time_to_learn = Duration::from_millis(time_to_learn.into());
         }
+        ConfigChange::LsaGenerationInitialWait(initial_wait) => instance.config.lsa_generation.initial_wait = Duration::from_millis(initial_wait.into()),
+        ConfigChange::LsaGenerationSecondWait(second_wait) => instance.config.lsa_generation.second_wait = Duration::from_millis(second_wait.into()),
+        ConfigChange::LsaGenerationMaxWait(max_wait) => instance.config.lsa_generation.max_wait = Duration::from_millis(max_wait.into()),
         ConfigChange::StubRouterAlways(op) => {
             instance.config.stub_router = op == ConfigOp::Create;
             event_queue.insert(Event::StubRouterChange);
@@ -1293,6 +1298,7 @@ impl Default for InstanceCfg {
             gr: Default::default(),
             max_paths,
             spf_delay: SpfDelayCfg::default(),
+            lsa_generation: LsBackoffCfg::default(),
             stub_router: false,
             node_tags: Default::default(),
             extended_lsa,
@@ -1323,6 +1329,25 @@ impl SpfDelayCfgDefault for SpfDelayCfg {
             long_delay,
             hold_down,
             time_to_learn,
+        }
+    }
+}
+
+// YANG defaults for LsBackoffCfg, which can't implement Default in this crate.
+trait LsBackoffCfgDefault {
+    fn default() -> Self;
+}
+
+impl LsBackoffCfgDefault for LsBackoffCfg {
+    fn default() -> Self {
+        let initial_wait = Duration::from_millis(ospf::lsa_generation::initial_wait::DFLT.into());
+        let second_wait = Duration::from_millis(ospf::lsa_generation::second_wait::DFLT.into());
+        let max_wait = Duration::from_millis(ospf::lsa_generation::max_wait::DFLT.into());
+
+        Self {
+            initial_wait,
+            second_wait,
+            max_wait,
         }
     }
 }

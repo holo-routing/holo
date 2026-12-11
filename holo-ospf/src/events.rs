@@ -1445,6 +1445,7 @@ where
             );
             lsdb::originate(instance, arenas, lsdb_idx, lsa);
         } else {
+            lsdb.orig_backoff.remove(&lse.data.hdr.key());
             lsdb.delete(&mut arenas.lsa_entries, lse_idx);
         }
     }

@@ -19,6 +19,7 @@ use holo_utils::bfd;
 use holo_utils::crypto::CryptoAlgo;
 use holo_utils::ip::{AddressFamily, IpNetworkKind};
 use holo_utils::keychain::{Key, Keychains};
+use holo_utils::ls_backoff::LsBackoffCfg;
 use holo_utils::mac_addr::MacAddr;
 use holo_utils::protocol::Protocol;
 use holo_utils::spf_delay::SpfDelayCfg;
@@ -90,7 +91,7 @@ pub struct InstanceCfg {
     pub lsp_mtu: u16,
     pub lsp_lifetime: u16,
     pub lsp_refresh: Duration,
-    pub lsp_generation: LspGenCfg,
+    pub lsp_generation: LsBackoffCfg,
     pub purge_originator: bool,
     pub node_tags: BTreeSet<u32>,
     pub metric_type: LevelsCfgWithDefault<MetricType>,
@@ -114,13 +115,6 @@ pub struct InstanceCfg {
     pub bier: InstanceBierCfg,
     pub spb: InstanceSpbCfg,
     pub trace_opts: InstanceTraceOptions,
-}
-
-#[derive(Debug)]
-pub struct LspGenCfg {
-    pub initial_wait: Duration,
-    pub second_wait: Duration,
-    pub max_wait: Duration,
 }
 
 #[derive(Debug)]
@@ -1752,7 +1746,7 @@ impl Default for InstanceCfg {
             lsp_mtu,
             lsp_lifetime,
             lsp_refresh,
-            lsp_generation: Default::default(),
+            lsp_generation: LsBackoffCfg::default(),
             purge_originator,
             node_tags: Default::default(),
             metric_type,
@@ -1803,7 +1797,12 @@ impl SpfDelayCfgDefault for SpfDelayCfg {
     }
 }
 
-impl Default for LspGenCfg {
+// YANG defaults for LsBackoffCfg, which can't implement Default in this crate.
+trait LsBackoffCfgDefault {
+    fn default() -> Self;
+}
+
+impl LsBackoffCfgDefault for LsBackoffCfg {
     fn default() -> Self {
         let initial_wait = Duration::from_millis(isis::lsp_generation::initial_wait::DFLT.into());
         let second_wait = Duration::from_millis(isis::lsp_generation::second_wait::DFLT.into());

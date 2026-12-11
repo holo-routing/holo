@@ -1491,7 +1491,7 @@ pub(crate) fn process_lsp_originate(
 
     if updated {
         let cfg = &instance.config.lsp_generation;
-        instance.state.lsp_gen.update_backoff(cfg, Instant::now());
+        instance.state.lsp_gen.backoff.update(cfg, Instant::now());
     }
 
     Ok(())

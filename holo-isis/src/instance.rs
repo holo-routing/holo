@@ -9,13 +9,14 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::net::Ipv4Addr;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use chrono::{DateTime, Utc};
 use holo_protocol::{
     InstanceChannelsTx, InstanceShared, MessageReceiver, ProtocolInstance,
 };
 use holo_utils::ibus::IbusMsg;
+use holo_utils::ls_backoff::LsBackoff;
 use holo_utils::protocol::Protocol;
 use holo_utils::sr::MsdType;
 use holo_utils::task::{TimeoutTask, protocol_select};
@@ -33,7 +34,7 @@ use crate::error::Error;
 use crate::flooding::FloodingReduction;
 use crate::interface::CircuitIdAllocator;
 use crate::lsdb::{LspEntry, LspLogEntry};
-use crate::northbound::configuration::{InstanceCfg, LspGenCfg};
+use crate::northbound::configuration::InstanceCfg;
 use crate::packet::{LevelNumber, LevelType, Levels, SystemId};
 use crate::route::{Route, RouteFlags, RouteSys, SummaryRoute};
 use crate::spf::{SpfLogEntry, SpfScheduler, Spt, Topologies};
@@ -111,8 +112,7 @@ pub struct InstanceState {
 
 #[derive(Debug, Default)]
 pub struct LspGenState {
-    pub last: Option<Instant>,
-    pub doublings: u32,
+    pub backoff: LsBackoff,
     pub task: Option<TimeoutTask>,
     pub levels: Option<LevelType>,
 }
@@ -502,41 +502,6 @@ impl InstanceState {
     }
 }
 
-// ===== impl LspGenState =====
-
-impl LspGenState {
-    // Returns how long to wait before the next LSP origination.
-    pub fn next_delay(&self, cfg: &LspGenCfg, now: Instant) -> Duration {
-        // First LSP generation, use the initial delay.
-        let Some(last) = self.last else {
-            return cfg.initial_wait;
-        };
-
-        // Wait for what is left of the hold-time, but no less than the initial
-        // delay, to group changes that occur close together.
-        let hold = cfg.second_wait * 2u32.saturating_pow(self.doublings);
-        hold.min(cfg.max_wait)
-            .saturating_sub(now.duration_since(last))
-            .max(cfg.initial_wait)
-    }
-
-    // Updates the backoff after the origination of new LSPs.
-    pub fn update_backoff(&mut self, cfg: &LspGenCfg, now: Instant) {
-        // Update the hold-time.
-        self.doublings = match self.last {
-            // Apply exponential backoff.
-            Some(last) if now.duration_since(last) <= 2 * cfg.max_wait => {
-                self.doublings + 1
-            }
-            // First LSP generation, or first one after a quiet period.
-            _ => 0,
-        };
-
-        // Update time of last LSP origination.
-        self.last = Some(now);
-    }
-}
-
 // ===== impl ProtocolInputChannelsTx =====
 
 impl ProtocolInputChannelsTx {
@@ -679,7 +644,8 @@ impl InstanceUpView<'_> {
             }
 
             let cfg = &self.config.lsp_generation;
-            let delay = self.state.lsp_gen.next_delay(cfg, Instant::now());
+            let delay =
+                self.state.lsp_gen.backoff.next_delay(cfg, Instant::now());
             let task = tasks::lsp_originate_timer(
                 &self.tx.protocol_input.lsp_originate,
                 delay,

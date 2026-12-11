@@ -10,7 +10,7 @@ use std::net::IpAddr;
 
 use bitflags::bitflags;
 use enum_as_inner::EnumAsInner;
-use holo_yang::ToYang;
+use holo_yang::{ToYang, TryFromYang};
 use ipnetwork::IpNetwork;
 use serde::{Deserialize, Serialize};
 
@@ -63,6 +63,14 @@ pub enum Nexthop {
 pub enum RouteKind {
     #[default]
     Unicast,
+    Blackhole,
+    Unreachable,
+    Prohibit,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Deserialize, Serialize)]
+pub enum NexthopSpecial {
     Blackhole,
     Unreachable,
     Prohibit,
@@ -224,6 +232,41 @@ impl Nexthop {
         ) = (self, other)
         {
             labels1.clone_from(labels2)
+        }
+    }
+}
+
+// ===== impl RouteKind =====
+
+impl From<NexthopSpecial> for RouteKind {
+    fn from(special: NexthopSpecial) -> RouteKind {
+        match special {
+            NexthopSpecial::Blackhole => RouteKind::Blackhole,
+            NexthopSpecial::Unreachable => RouteKind::Unreachable,
+            NexthopSpecial::Prohibit => RouteKind::Prohibit,
+        }
+    }
+}
+
+// ===== impl NexthopSpecial =====
+
+impl ToYang for NexthopSpecial {
+    fn to_yang(&self) -> Cow<'static, str> {
+        match self {
+            NexthopSpecial::Blackhole => "blackhole".into(),
+            NexthopSpecial::Unreachable => "unreachable".into(),
+            NexthopSpecial::Prohibit => "prohibit".into(),
+        }
+    }
+}
+
+impl TryFromYang for NexthopSpecial {
+    fn try_from_yang(value: &str) -> Option<NexthopSpecial> {
+        match value {
+            "blackhole" => Some(NexthopSpecial::Blackhole),
+            "unreachable" => Some(NexthopSpecial::Unreachable),
+            "prohibit" => Some(NexthopSpecial::Prohibit),
+            _ => None,
         }
     }
 }

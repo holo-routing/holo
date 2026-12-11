@@ -15,10 +15,9 @@ use holo_utils::bier::{BfrId, Bsl};
 use holo_utils::ip::JointPrefixMapExt;
 use holo_utils::mpls::Label;
 use holo_utils::protocol::Protocol;
-use holo_utils::southbound::{Nexthop, RouteKind};
+use holo_utils::southbound::{Nexthop, NexthopSpecial, RouteKind};
 use ipnetwork::{Ipv4Network, Ipv6Network};
 
-use crate::northbound::configuration::NexthopSpecial;
 use crate::northbound::yang_gen::{self, routing};
 use crate::rib::{NhtEntry, Route, RouteFlags};
 use crate::{InstanceId, Master};

@@ -7,7 +7,6 @@
 pub mod configuration;
 pub mod rpc;
 pub mod state;
-pub mod yang;
 
 use std::sync::LazyLock as Lazy;
 
@@ -23,11 +22,9 @@ pub mod yang_gen {
     use holo_utils::ip::AddressFamily;
     use holo_utils::mpls::Label;
     use holo_utils::protocol::Protocol;
-    use holo_utils::southbound::{IsisRouteType, OspfRouteType};
+    use holo_utils::southbound::{IsisRouteType, NexthopSpecial, OspfRouteType};
     use holo_utils::sr::{PrefixSidAlgo, SidLastHopBehavior};
     pub use routing::control_plane_protocols::control_plane_protocol;
-
-    use crate::northbound::configuration::NexthopSpecial;
 
     include!(concat!(env!("OUT_DIR"), "/yang_objects.rs"));
     pub mod ops {

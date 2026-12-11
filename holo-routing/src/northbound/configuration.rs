@@ -16,7 +16,7 @@ use holo_utils::ibus::IbusMsg;
 use holo_utils::ip::{AddressFamily, IpNetworkKind};
 use holo_utils::mpls::LabelRange;
 use holo_utils::protocol::Protocol;
-use holo_utils::southbound::{InterfaceFlags, Nexthop, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs};
+use holo_utils::southbound::{InterfaceFlags, Nexthop, NexthopSpecial, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs};
 use holo_utils::sr::{PrefixSidAlgo, SidLastHopBehavior, SrCfgEvent, SrCfgPrefixSid};
 use holo_utils::yang::{DataNodeRefExt, DataTreeExt};
 use holo_yang::TryFromYang;
@@ -70,13 +70,6 @@ pub struct StaticRoute {
 pub struct StaticRouteNexthop {
     pub ifname: Option<String>,
     pub addr: Option<IpAddr>,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum NexthopSpecial {
-    Blackhole,
-    Unreachable,
-    Prohibit,
 }
 
 // ===== helper functions =====
@@ -947,12 +940,8 @@ pub(crate) fn static_route_update(master: &Master, prefix: IpNetwork, route: &St
     if let Some(nexthop) = static_nexthop_get(master, &route.nexthop_single) {
         nexthops.push(nexthop);
     }
-    if let Some(special) = &route.nexthop_special {
-        kind = match special {
-            NexthopSpecial::Blackhole => RouteKind::Blackhole,
-            NexthopSpecial::Unreachable => RouteKind::Unreachable,
-            NexthopSpecial::Prohibit => RouteKind::Prohibit,
-        };
+    if let Some(special) = route.nexthop_special {
+        kind = special.into();
     }
     for nexthop in route.nexthop_list.values().filter_map(|nexthop| static_nexthop_get(master, nexthop)) {
         nexthops.push(nexthop);

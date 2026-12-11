@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 use std::collections::{btree_map, hash_map};
 use std::net::Ipv4Addr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bitflags::bitflags;
 use chrono::Utc;
@@ -47,7 +47,6 @@ pub const LSA_INFINITY: u32 = 0x00ffffff;
 pub const LSA_INIT_SEQ_NO: u32 = 0x80000001;
 pub const LSA_MAX_SEQ_NO: u32 = 0x7fffffff;
 pub const LSA_RESERVED_SEQ_NO: u32 = 0x80000000;
-pub const LSA_MIN_ARRIVAL: u64 = 1;
 pub const MAX_LINK_METRIC: u16 = 0xffff;
 
 // Maximum size of the LSA log record.
@@ -350,8 +349,11 @@ where
 }
 
 // Checks if the given LSA was received via flooding less than MinLSArrival
-// seconds ago.
-pub(crate) fn lsa_min_arrival_check<V>(lse: &LsaEntry<V>) -> bool
+// ago.
+pub(crate) fn lsa_min_arrival_check<V>(
+    lse: &LsaEntry<V>,
+    min_arrival: Duration,
+) -> bool
 where
     V: Version,
 {
@@ -365,9 +367,9 @@ where
     }
     #[cfg(not(feature = "deterministic"))]
     {
-        lse.data.base_time.is_some_and(|lsa_base_time| {
-            lsa_base_time.elapsed().as_secs() < LSA_MIN_ARRIVAL
-        })
+        lse.data
+            .base_time
+            .is_some_and(|lsa_base_time| lsa_base_time.elapsed() < min_arrival)
     }
 }
 

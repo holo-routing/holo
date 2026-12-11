@@ -711,7 +711,7 @@ module holo-ospf {
         + "rt:control-plane-protocol/ospf:ospf" {
     description
       "Augments OSPF with support for configuring the LSA origination
-       timers.";
+       and arrival timers.";
     container lsa-generation {
       must "second-wait <= max-wait" {
         error-message
@@ -756,6 +756,18 @@ module holo-ospf {
            The hold-time is reset once no new instance of the LSA has
            been originated for twice this interval.";
       }
+    }
+    leaf lsa-min-arrival {
+      type uint16 {
+        range "0..5000";
+      }
+      default "100";
+      units "milliseconds";
+      description
+        "Minimum interval between two instances of the same LSA received
+         through flooding. Instances that arrive sooner are discarded.";
+      reference
+        "RFC 2328: OSPF Version 2, Appendix B (MinLSArrival)";
     }
   }
 }

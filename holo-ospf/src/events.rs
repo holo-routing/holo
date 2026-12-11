@@ -890,7 +890,7 @@ where
     if matches!(lsa_cmp, None | Some(Ordering::Less)) {
         // (5.a) MinLSArrival check.
         if let Some(lse) = lse
-            && lsdb::lsa_min_arrival_check(lse)
+            && lsdb::lsa_min_arrival_check(lse, instance.config.lsa_min_arrival)
         {
             // Log why the LSA is being discarded.
             if instance.config.trace_opts.flooding {
@@ -1057,7 +1057,7 @@ where
         // Examine the next LSA.
         return false;
     }
-    if !lsdb::lsa_min_arrival_check(lse) {
+    if !lsdb::lsa_min_arrival_check(lse, instance.config.lsa_min_arrival) {
         // Send the database copy back to the sending neighbor, encapsulated
         // within a Link State Update Packet.
         nbr.lists.ls_update.insert(lsa_key, lse.data.clone());

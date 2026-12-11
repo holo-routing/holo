@@ -89,6 +89,7 @@ pub struct InstanceCfg {
     pub max_paths: u16,
     pub spf_delay: SpfDelayCfg,
     pub lsa_generation: LsBackoffCfg,
+    pub lsa_min_arrival: Duration,
     pub stub_router: bool,
     pub node_tags: BTreeSet<u32>,
     pub extended_lsa: bool,
@@ -315,6 +316,7 @@ where
         ConfigChange::LsaGenerationInitialWait(initial_wait) => instance.config.lsa_generation.initial_wait = Duration::from_millis(initial_wait.into()),
         ConfigChange::LsaGenerationSecondWait(second_wait) => instance.config.lsa_generation.second_wait = Duration::from_millis(second_wait.into()),
         ConfigChange::LsaGenerationMaxWait(max_wait) => instance.config.lsa_generation.max_wait = Duration::from_millis(max_wait.into()),
+        ConfigChange::LsaMinArrival(lsa_min_arrival) => instance.config.lsa_min_arrival = Duration::from_millis(lsa_min_arrival.into()),
         ConfigChange::StubRouterAlways(op) => {
             instance.config.stub_router = op == ConfigOp::Create;
             event_queue.insert(Event::StubRouterChange);
@@ -1289,6 +1291,7 @@ impl Default for InstanceCfg {
         let extended_lsa = ospf::extended_lsa_support::DFLT;
         let sr_enabled = ospf::segment_routing::enabled::DFLT;
         let instance_id = ospf::instance_id::DFLT;
+        let lsa_min_arrival = Duration::from_millis(ospf::lsa_min_arrival::DFLT.into());
 
         InstanceCfg {
             af: None,
@@ -1299,6 +1302,7 @@ impl Default for InstanceCfg {
             max_paths,
             spf_delay: SpfDelayCfg::default(),
             lsa_generation: LsBackoffCfg::default(),
+            lsa_min_arrival,
             stub_router: false,
             node_tags: Default::default(),
             extended_lsa,

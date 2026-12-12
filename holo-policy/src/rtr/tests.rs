@@ -1,7 +1,7 @@
 // Copyright (c) The Holo Core Contributors
 // SPDX-License-Identifier: MIT
 
-use holo_utils::task::Task;
+use holo_utils::ibus::ibus_channels;
 use rpki::rtr::pdu;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -15,7 +15,7 @@ async fn publish_only_complete_rtr_transactions() {
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = server.local_addr().unwrap();
     let (tx, mut rx) = mpsc::channel(16);
-    let _task = Task::spawn(run(addr, tx));
+    let _task = Task::spawn(run(addr, 1, tx));
     let (mut socket, _) = server.accept().await.unwrap();
     let timing = Timing {
         refresh: 300,
@@ -39,7 +39,9 @@ async fn publish_only_complete_rtr_transactions() {
         .write(&mut socket)
         .await
         .unwrap();
-    let Some(Update::Synchronized(first)) = rx.recv().await else {
+    let Some(EventMsg::Rtr(_, _, Update::Synchronized(first))) =
+        rx.recv().await
+    else {
         panic!("missing initial snapshot")
     };
     assert_eq!((first.serial, first.table.ipv4_count), (1, 1));
@@ -66,7 +68,8 @@ async fn publish_only_complete_rtr_transactions() {
         .write(&mut socket)
         .await
         .unwrap();
-    let Some(Update::Synchronized(next)) = rx.recv().await else {
+    let Some(EventMsg::Rtr(_, _, Update::Synchronized(next))) = rx.recv().await
+    else {
         panic!("missing delta")
     };
     assert_eq!(
@@ -91,7 +94,9 @@ async fn publish_only_complete_rtr_transactions() {
         .write(&mut socket)
         .await
         .unwrap();
-    let Some(Update::Synchronized(empty)) = rx.recv().await else {
+    let Some(EventMsg::Rtr(_, _, Update::Synchronized(empty))) =
+        rx.recv().await
+    else {
         panic!("missing reset snapshot")
     };
     assert_eq!((empty.table.ipv4_count, empty.table.ipv6_count), (0, 0));
@@ -111,7 +116,54 @@ async fn publish_only_complete_rtr_transactions() {
         .await
         .unwrap();
     drop(socket);
-    assert!(matches!(rx.recv().await, Some(Update::Disconnected)));
+    assert!(matches!(
+        rx.recv().await,
+        Some(EventMsg::Rtr(_, _, Update::Disconnected))
+    ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn switch_caches_and_expire_the_last_complete_snapshot() {
+    let (tx, mut events) = mpsc::channel(16);
+    let ibus = ibus_channels().0;
+    let primary: SocketAddr = "192.0.2.1:323".parse().unwrap();
+    let backup: SocketAddr = "192.0.2.2:323".parse().unwrap();
+    let mut caches = Caches::default();
+    for (addr, pref, expire) in [(primary, 1, 600), (backup, 2, 900)] {
+        caches.config.insert(addr, CacheConfig { preference: pref });
+        caches.sessions.insert(
+            addr,
+            Session {
+                generation: 1,
+                _task: Task::spawn(std::future::pending()),
+                timer: None,
+                connected: false,
+                snapshot: None,
+            },
+        );
+        let last_sync = Utc::now();
+        let snap = Snapshot {
+            delta: None,
+            serial: 1,
+            table: Arc::default(),
+            last_sync,
+            expires: last_sync + chrono::Duration::seconds(expire),
+            deadline: Instant::now() + Duration::from_secs(expire as u64),
+        };
+        caches.update(addr, 1, Update::Synchronized(snap), &tx, &ibus);
+    }
+    assert_eq!(caches.active.as_ref().unwrap().0, primary);
+    caches.update(primary, 1, Update::Disconnected, &tx, &ibus);
+    assert_eq!(caches.active.as_ref().unwrap().0, backup);
+    caches.update(backup, 1, Update::Disconnected, &tx, &ibus);
+    for expected in [Some(backup), None] {
+        let Some(EventMsg::Rtr(addr, generation, update)) = events.recv().await
+        else {
+            panic!("missing expiry")
+        };
+        caches.update(addr, generation, update, &tx, &ibus);
+        assert_eq!(caches.active.as_ref().map(|(addr, _)| *addr), expected);
+    }
 }
 
 #[test]

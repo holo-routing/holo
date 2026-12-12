@@ -1,38 +1,215 @@
 // Copyright (c) The Holo Core Contributors
 // SPDX-License-Identifier: MIT
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::rpki::VrpTable;
+use holo_utils::task::Task;
 use ipnetwork::IpNetwork;
 use rpki::rtr::client::{Client, PayloadError, PayloadTarget};
 use rpki::rtr::payload::{Action, Payload, Timing};
 use rpki::rtr::state::State;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::Sender;
-use tokio::time::{Instant, sleep, timeout, timeout_at};
+use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
+
+use crate::EventMsg;
+
+#[derive(Debug)]
+pub(crate) struct CacheConfig {
+    pub preference: u16,
+}
+
+impl Default for CacheConfig {
+    fn default() -> Self {
+        Self { preference: 100 }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Caches {
+    pub(crate) config: BTreeMap<SocketAddr, CacheConfig>,
+    sessions: BTreeMap<SocketAddr, Session>,
+    generation: u64,
+    pub active: Option<(SocketAddr, Snapshot)>,
+}
 
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub table: Arc<VrpTable>,
     // A serial update describes changes relative to this exact previous table.
     // Keep a weak reference so slow consumers cannot pin a chain of snapshots.
-    pub delta: Option<(std::sync::Weak<VrpTable>, Arc<Vec<IpNetwork>>)>,
+    delta: Option<(std::sync::Weak<VrpTable>, Arc<Vec<IpNetwork>>)>,
     pub serial: u32,
     pub last_sync: DateTime<Utc>,
     pub expires: DateTime<Utc>,
-    pub deadline: Instant,
+    deadline: Instant,
+}
+
+#[derive(Debug)]
+struct Session {
+    generation: u64,
+    _task: Task<()>,
+    timer: Option<Task<()>>,
+    snapshot: Option<Snapshot>,
+    connected: bool,
 }
 
 #[derive(Debug)]
 pub enum Update {
     Synchronized(Snapshot),
     Disconnected,
+    Expire(Instant),
+}
+
+impl Caches {
+    pub fn configure(
+        &mut self,
+        events: &Sender<EventMsg>,
+        ibus: &IbusChannelsTx,
+    ) {
+        self.sessions
+            .retain(|addr, _| self.config.contains_key(addr));
+        for addr in self.config.keys().copied() {
+            if self.sessions.contains_key(&addr) {
+                continue;
+            }
+            self.generation += 1;
+            self.sessions
+                .insert(addr, Session::start(addr, self.generation, events));
+        }
+        self.select(ibus);
+    }
+
+    pub fn update(
+        &mut self,
+        addr: SocketAddr,
+        generation: u64,
+        update: Update,
+        events: &Sender<EventMsg>,
+        ibus: &IbusChannelsTx,
+    ) {
+        let Some(session) = self.sessions.get_mut(&addr) else {
+            return;
+        };
+        if session.generation != generation {
+            return;
+        }
+        match update {
+            Update::Synchronized(snapshot) => {
+                session.timer =
+                    Some(snapshot.expiry_timer(addr, generation, events));
+                session.connected = true;
+                session.snapshot = Some(snapshot);
+            }
+            Update::Disconnected => session.connected = false,
+            Update::Expire(deadline) => {
+                if session
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|s| s.deadline == deadline)
+                {
+                    session.snapshot = None;
+                }
+            }
+        }
+        self.select(ibus);
+    }
+
+    fn select(&mut self, ibus: &IbusChannelsTx) {
+        let now = Instant::now();
+        let best = self
+            .sessions
+            .iter()
+            .filter_map(|(addr, session)| {
+                let snapshot =
+                    session.snapshot.as_ref().filter(|s| s.deadline > now)?;
+                Some((
+                    (!session.connected, self.config[addr].preference, *addr),
+                    snapshot,
+                ))
+            })
+            .min_by_key(|(key, _)| *key)
+            .map(|((_, _, addr), snapshot)| (addr, snapshot.clone()));
+        let prev = std::mem::replace(&mut self.active, best);
+        let table = self.active.as_ref().map(|(_, s)| s.table.clone());
+        match (&prev, &self.active) {
+            (None, None) => return,
+            (Some((_, a)), Some((_, b))) if Arc::ptr_eq(&a.table, &b.table) => {
+                return;
+            }
+            (Some(_), None) if !self.config.is_empty() => {
+                tracing::warn!(
+                    "RPKI cache data unavailable; continuing ordinary BGP policy"
+                );
+            }
+            (None, Some((addr, _))) => {
+                tracing::info!(%addr, "RPKI cache data available")
+            }
+            _ => {}
+        }
+        let changed = prev.as_ref().zip(self.active.as_ref()).map(
+            |((_, prev), (_, active))| {
+                if let Some((base, changed)) = &active.delta
+                    && base.ptr_eq(&Arc::downgrade(&prev.table))
+                {
+                    return changed.clone();
+                }
+                // Reset or failover between independent caches.
+                let next = &active.table;
+                let removed_or_changed =
+                    prev.table.prefixes.iter().filter_map(|(p, entries)| {
+                        (next.prefixes.get(&p) != Some(entries)).then_some(p)
+                    });
+                let added = next
+                    .prefixes
+                    .keys()
+                    .filter(|p| !prev.table.prefixes.contains_key(p));
+                Arc::new(removed_or_changed.chain(added).collect())
+            },
+        );
+        ibus.rpki_update(table, changed);
+    }
+}
+
+impl Session {
+    fn start(
+        addr: SocketAddr,
+        generation: u64,
+        events: &Sender<EventMsg>,
+    ) -> Self {
+        Self {
+            generation,
+            _task: Task::spawn(run(addr, generation, events.clone())),
+            timer: None,
+            snapshot: None,
+            connected: false,
+        }
+    }
+}
+
+impl Snapshot {
+    fn expiry_timer(
+        &self,
+        addr: SocketAddr,
+        generation: u64,
+        events: &Sender<EventMsg>,
+    ) -> Task<()> {
+        let deadline = self.deadline;
+        let tx = events.clone();
+        Task::spawn(async move {
+            sleep_until(deadline).await;
+            let _ = tx
+                .send(EventMsg::Rtr(addr, generation, Update::Expire(deadline)))
+                .await;
+        })
+    }
 }
 
 #[derive(Default)]
@@ -120,7 +297,7 @@ fn valid_delta(prior: Option<State>, next: State, has_changes: bool) -> bool {
     })
 }
 
-pub async fn run(addr: SocketAddr, tx: Sender<Update>) {
+async fn run(addr: SocketAddr, generation: u64, tx: Sender<EventMsg>) {
     let mut retry = Duration::from_secs(u64::from(Timing::default().retry));
     loop {
         let stream =
@@ -191,11 +368,23 @@ pub async fn run(addr: SocketAddr, tx: Sender<Update>) {
                     + chrono::Duration::seconds(i64::from(expire)),
                 deadline,
             };
-            if tx.send(Update::Synchronized(snapshot)).await.is_err() {
+            if tx
+                .send(EventMsg::Rtr(
+                    addr,
+                    generation,
+                    Update::Synchronized(snapshot),
+                ))
+                .await
+                .is_err()
+            {
                 return;
             }
         }
-        if tx.send(Update::Disconnected).await.is_err() {
+        if tx
+            .send(EventMsg::Rtr(addr, generation, Update::Disconnected))
+            .await
+            .is_err()
+        {
             return;
         }
         sleep(retry).await;

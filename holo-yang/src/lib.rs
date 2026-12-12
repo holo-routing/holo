@@ -164,6 +164,8 @@ pub static YANG_EMBEDDED_MODULES: Lazy<EmbeddedModules> = Lazy::new(|| {
         EmbeddedModuleKey::new("ietf-vrrp", Some("2018-03-13"), None, None) =>
             include_str!("../modules/ietf/ietf-vrrp@2018-03-13.yang"),
         // IETF Holo augmentations
+        EmbeddedModuleKey::new("holo-rpki", None, None, None) =>
+            include_str!("../modules/augmentations/holo-rpki.yang"),
         EmbeddedModuleKey::new("holo-bgp", None, None, None) =>
             include_str!("../modules/augmentations/holo-bgp.yang"),
         EmbeddedModuleKey::new("holo-bgp-tls", None, None, None) =>
@@ -329,6 +331,7 @@ pub mod implemented_modules {
         // IETF modules
         "ietf-routing-policy",
         "ietf-bgp-policy",
+        "holo-rpki",
     ];
     pub const RIP: &[&str] = &[
         // IETF modules

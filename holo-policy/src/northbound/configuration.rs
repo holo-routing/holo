@@ -31,6 +31,7 @@ pub enum Resource {}
 
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Event {
+    RtrConfig,
     MatchSetsUpdate,
     PolicyChange(String),
     PolicyDelete(String),
@@ -40,6 +41,25 @@ pub enum Event {
 
 fn apply_master(master: &mut Master, change: ConfigChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
     match change {
+        ConfigChange::RpkiCache(keys, change) => {
+            let addr = std::net::SocketAddr::new(keys.address, keys.port);
+            match change {
+                config::RpkiCacheChange::Create => {
+                    master.caches.config.entry(addr).or_default();
+                }
+                config::RpkiCacheChange::Delete => {
+                    master.caches.config.remove(&addr);
+                }
+                config::RpkiCacheChange::Entry(change) => {
+                    use config::RpkiCacheEntryChange::*;
+                    let cache = master.caches.config.get_mut(&addr).ok_or(ApplyError::EntryNotFound)?;
+                    match change {
+                        Preference(pref) => cache.preference = pref,
+                    }
+                }
+            }
+            event_queue.insert(Event::RtrConfig);
+        }
         ConfigChange::DefinedSetsPrefixSet(keys, change) => {
             apply_prefix_set(master, keys.mode, keys.name, change, event_queue)?;
         }
@@ -1368,6 +1388,7 @@ fn apply_bgp_action_comm_member<T: Eq + Ord>(method: &mut BgpSetCommMethod<T>, o
 
 fn process_event(master: &mut Master, event: Event) {
     match event {
+        Event::RtrConfig => master.caches.configure(&master.events, &master.ibus_tx),
         Event::MatchSetsUpdate => {
             // Create a reference-counted copy of the policy match sets to
             // be shared among all protocol instances.

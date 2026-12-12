@@ -1,0 +1,42 @@
+module holo-rpki {
+  yang-version 1.1;
+  namespace "http://holo-routing.org/yang/holo-rpki";
+  prefix hr;
+  import ietf-routing-policy { prefix rt-pol; }
+  import ietf-inet-types { prefix inet; }
+  import ietf-yang-types { prefix yang; }
+  organization "Holo Routing Stack";
+  description "RTR cache configuration and route origin validation policy.";
+
+  notification cache-availability-change {
+    description "Raised when usable RTR data becomes available or unavailable.";
+    leaf available { type boolean; mandatory true; }
+  }
+
+  augment "/rt-pol:routing-policy" {
+    container rpki {
+      list cache {
+        key "address port";
+        description "RTR server. Plain TCP is the default transport.";
+        leaf address { type inet:ip-address; }
+        leaf port { type inet:port-number { range "1..65535"; } }
+        leaf preference {
+          type uint16;
+          default 100;
+          description "Lower values are preferred, breaking ties by address and port.";
+        }
+      }
+      container status {
+        config false;
+        leaf available { type boolean; }
+        leaf active-address { type inet:ip-address; }
+        leaf active-port { type inet:port-number; }
+        leaf serial { type uint32; }
+        leaf last-sync { type yang:date-and-time; }
+        leaf expires { type yang:date-and-time; }
+        leaf ipv4-payloads { type uint32; }
+        leaf ipv6-payloads { type uint32; }
+      }
+    }
+  }
+}

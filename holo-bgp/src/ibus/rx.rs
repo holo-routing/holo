@@ -7,7 +7,7 @@
 use std::net::{IpAddr, Ipv4Addr};
 
 use holo_utils::bgp::RouteType;
-use holo_utils::ip::IpNetworkExt;
+use holo_utils::ip::IpNetworkKind;
 use holo_utils::protocol::Protocol;
 use holo_utils::southbound::{
     AddressMsg, InterfaceFlags, InterfaceUpdateMsg, RouteKeyMsg, RouteMsg,
@@ -191,32 +191,50 @@ where
         return;
     }
 
-    // Get policy configuration for the address family.
-    let apply_policy_cfg = &instance
+    let route = RoutePolicyInfo::new(
+        RouteOrigin::Protocol(msg.protocol),
+        RouteType::Internal,
+        msg.tag,
+        Some(msg.opaque_attrs),
+        Default::default(),
+    );
+    redistribute::<A>(instance, A::IpNetwork::get(msg.prefix).unwrap(), route);
+}
+
+pub(crate) fn redistribute<A: AddressFamily>(
+    instance: &mut InstanceUpView<'_>,
+    prefix: A::IpNetwork,
+    mut route: RoutePolicyInfo,
+) {
+    let version = instance.state.policy_apply_tasks.next_version();
+    route.validation = instance
+        .shared
+        .vrps
+        .as_ref()
+        .map(|t| t.validate(prefix.into(), Some(instance.config.asn)));
+    let table = A::table(&mut instance.state.rib.tables);
+    table
+        .redistribution_inputs
+        .insert(prefix, (version, route.clone()));
+    let apply_policy_cfg = instance
         .config
         .afi_safi
         .get(&A::AFI_SAFI)
-        .map(|afi_safi| &afi_safi.apply_policy)
+        .map(|af| &af.apply_policy)
         .unwrap_or(&instance.config.apply_policy);
-
-    // Enqueue import policy application.
+    let (policies, default_policy) = crate::policy::resolve_policies(
+        apply_policy_cfg,
+        holo_utils::policy::PolicyType::Import,
+        &instance.shared.policies,
+    );
     let msg = PolicyApplyMsg::Redistribute {
+        version,
         afi_safi: A::AFI_SAFI,
-        prefix: msg.prefix,
-        route: RoutePolicyInfo::new(
-            RouteOrigin::Protocol(msg.protocol),
-            RouteType::Internal,
-            msg.tag,
-            Some(msg.opaque_attrs),
-            Default::default(),
-        ),
-        policies: apply_policy_cfg
-            .import_policy
-            .iter()
-            .map(|policy| instance.shared.policies.get(policy).unwrap().clone())
-            .collect(),
+        prefix: prefix.into(),
+        route,
+        policies,
+        default_policy,
         match_sets: instance.shared.policy_match_sets.clone(),
-        default_policy: apply_policy_cfg.default_import_policy,
     };
     instance.state.policy_apply_tasks.enqueue(msg);
 }
@@ -246,6 +264,7 @@ fn process_route_del_af<A>(
     let dest = table.prefixes.entry(prefix).or_default();
 
     // Remove redistributed route.
+    table.redistribution_inputs.remove(&prefix);
     dest.redistribute = None;
 
     // Enqueue prefix and schedule the BGP Decision Process.

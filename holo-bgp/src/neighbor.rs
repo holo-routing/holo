@@ -1484,6 +1484,7 @@ impl Neighbor {
                 .collect(),
             &mut instance.state.rib.attr_sets,
             instance.state.router_id,
+            instance.config.asn,
             instance.shared,
             &instance.state.policy_apply_tasks,
         );

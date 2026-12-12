@@ -50,6 +50,11 @@ pub struct RoutingTables {
 #[derive(Debug)]
 pub struct RoutingTable<A: AddressFamily> {
     pub prefixes: PrefixMap<A::IpNetwork, Destination>,
+    // Retain original redistribution inputs, including rejected candidates.
+    pub redistribution_inputs:
+        PrefixMap<A::IpNetwork, (u64, crate::policy::RoutePolicyInfo)>,
+    // A VRP change may affect export even when best-path selection is unchanged.
+    pub reexport: BTreeSet<A::IpNetwork>,
     pub queued_prefixes: BTreeSet<A::IpNetwork>,
     // Nexthops whose resolution changed since the decision process last ran.
     pub updated_nexthops: BTreeSet<IpAddr>,
@@ -143,7 +148,9 @@ pub struct LocalRoute {
 // A route at a single policy stage.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Route {
+    pub policy_version: u64,
     pub received_origin: Option<u32>,
+    pub validation: Option<holo_utils::rpki::ValidationState>,
     pub attrs: Arc<RouteAttrs>,
     pub last_modified: Instant,
 }
@@ -273,6 +280,8 @@ where
     fn default() -> RoutingTable<A> {
         RoutingTable {
             prefixes: Default::default(),
+            redistribution_inputs: Default::default(),
+            reexport: Default::default(),
             queued_prefixes: Default::default(),
             updated_nexthops: Default::default(),
             nht: Default::default(),
@@ -419,7 +428,9 @@ impl AdjRib {
 impl Route {
     pub(crate) fn new(attrs: Arc<RouteAttrs>, last_modified: Instant) -> Route {
         Route {
+            policy_version: 0,
             received_origin: None,
+            validation: None,
             attrs,
             last_modified,
         }

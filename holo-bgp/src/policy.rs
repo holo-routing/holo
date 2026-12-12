@@ -38,11 +38,34 @@ pub(crate) const POLICY_APPLY_BATCH_SIZE_MAX: usize = 4096;
 #[skip_serializing_none]
 #[derive(Deserialize, Serialize)]
 pub struct RoutePolicyInfo {
+    #[new(default)]
+    pub validation: Option<holo_utils::rpki::ValidationState>,
     pub origin: RouteOrigin,
     pub route_type: RouteType,
     pub tag: Option<u32>,
     pub opaque_attrs: Option<RouteOpaqueAttrs>,
     pub attrs: Attrs,
+}
+
+/// Policy definitions arrive on the internal bus independently of peer
+/// configuration. An unresolved reference must not turn into a permit.
+pub(crate) fn resolve_policies(
+    cfg: &holo_utils::policy::ApplyPolicyCfg,
+    kind: PolicyType,
+    definitions: &holo_utils::policy::Policies,
+) -> (Vec<Arc<Policy>>, DefaultPolicyType) {
+    let (names, default) = match kind {
+        PolicyType::Import => (&cfg.import_policy, cfg.default_import_policy),
+        PolicyType::Export => (&cfg.export_policy, cfg.default_export_policy),
+    };
+    match names
+        .iter()
+        .map(|name| definitions.get(name).cloned())
+        .collect::<Option<Vec<_>>>()
+    {
+        Some(policies) => (policies, default),
+        None => (Vec::new(), DefaultPolicyType::RejectRoute),
+    }
 }
 
 // ===== global functions =====
@@ -51,6 +74,7 @@ pub struct RoutePolicyInfo {
 // sharing the same attributes and sends the resulting policy decisions to
 // the specified channel.
 pub(crate) fn neighbor_apply(
+    version: u64,
     policy_type: PolicyType,
     nbr_addr: IpAddr,
     afi_safi: AfiSafi,
@@ -90,13 +114,10 @@ pub(crate) fn neighbor_apply(
 
     // Routes accepted with modified attributes, one group per distinct set.
     results.extend(modified.into_iter().map(|(attrs, prefixes)| {
-        let rpinfo = RoutePolicyInfo::new(
-            rpinfo.origin,
-            rpinfo.route_type,
-            rpinfo.tag,
-            rpinfo.opaque_attrs,
+        let rpinfo = RoutePolicyInfo {
             attrs,
-        );
+            ..rpinfo.clone()
+        };
         (PolicyResult::Accept(rpinfo), prefixes)
     }));
 
@@ -112,6 +133,7 @@ pub(crate) fn neighbor_apply(
 
     // Send the resulting policy decisions to the specified channel.
     let _ = policy_resultp.send(PolicyResultMsg::Neighbor {
+        version,
         policy_type,
         nbr_addr,
         afi_safi,
@@ -122,6 +144,7 @@ pub(crate) fn neighbor_apply(
 // Applies redistribution import routing policies to the provided route and
 // sends the resulting policy decision to the specified channel.
 pub(crate) fn redistribute_apply(
+    version: u64,
     afi_safi: AfiSafi,
     prefix: IpNetwork,
     rpinfo: RoutePolicyInfo,
@@ -144,6 +167,7 @@ pub(crate) fn redistribute_apply(
 
     // Send the resulting policy decision to the specified channel.
     let _ = policy_resultp.send(PolicyResultMsg::Redistribute {
+        version,
         afi_safi,
         prefix,
         result,

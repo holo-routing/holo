@@ -15,20 +15,29 @@ use ipnetwork::IpNetwork;
 use rpki::rtr::client::{Client, PayloadError, PayloadTarget};
 use rpki::rtr::payload::{Action, Payload, Timing};
 use rpki::rtr::state::State;
+use tls::TlsClient;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::Sender;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
+use tokio_rustls::client::TlsStream;
+use tokio_util::either::Either;
 
 use crate::EventMsg;
+
+pub(crate) mod tls;
 
 #[derive(Debug)]
 pub(crate) struct CacheConfig {
     pub preference: u16,
+    pub tls: Option<Arc<TlsClient>>,
 }
 
 impl Default for CacheConfig {
     fn default() -> Self {
-        Self { preference: 100 }
+        Self {
+            preference: 100,
+            tls: None,
+        }
     }
 }
 
@@ -54,6 +63,7 @@ pub struct Snapshot {
 
 #[derive(Debug)]
 struct Session {
+    tls: Option<Arc<TlsClient>>,
     generation: u64,
     _task: Task<()>,
     timer: Option<Task<()>>,
@@ -76,13 +86,35 @@ impl Caches {
     ) {
         self.sessions
             .retain(|addr, _| self.config.contains_key(addr));
-        for addr in self.config.keys().copied() {
-            if self.sessions.contains_key(&addr) {
-                continue;
+        for (&addr, config) in &self.config {
+            let mut retained = None;
+            if let Some(session) = self.sessions.get(&addr) {
+                match (&session.tls, &config.tls) {
+                    (None, None) => continue,
+                    (Some(old), Some(new)) if Arc::ptr_eq(old, new) => continue,
+                    (Some(old), Some(new))
+                        if old.files.server_name == new.files.server_name
+                            && old.files.ca_file == new.files.ca_file =>
+                    {
+                        // Same authenticated cache after a credential change.
+                        retained = session.snapshot.clone();
+                    }
+                    // A change of transport, trust anchors or cache identity
+                    // requires a fresh snapshot under the new configuration.
+                    _ => {}
+                }
             }
             self.generation += 1;
-            self.sessions
-                .insert(addr, Session::start(addr, self.generation, events));
+            self.sessions.insert(
+                addr,
+                Session::start(
+                    addr,
+                    self.generation,
+                    config.tls.clone(),
+                    retained,
+                    events,
+                ),
+            );
         }
         self.select(ibus);
     }
@@ -182,13 +214,23 @@ impl Session {
     fn start(
         addr: SocketAddr,
         generation: u64,
+        tls: Option<Arc<TlsClient>>,
+        snapshot: Option<Snapshot>,
         events: &Sender<EventMsg>,
     ) -> Self {
         Self {
             generation,
-            _task: Task::spawn(run(addr, generation, events.clone())),
-            timer: None,
-            snapshot: None,
+            _task: Task::spawn(run(
+                addr,
+                generation,
+                tls.clone(),
+                events.clone(),
+            )),
+            tls,
+            timer: snapshot
+                .as_ref()
+                .map(|s| s.expiry_timer(addr, generation, events)),
+            snapshot,
             connected: false,
         }
     }
@@ -297,21 +339,42 @@ fn valid_delta(prior: Option<State>, next: State, has_changes: bool) -> bool {
     })
 }
 
-async fn run(addr: SocketAddr, generation: u64, tx: Sender<EventMsg>) {
+async fn connect(
+    addr: SocketAddr,
+    tls: Option<&TlsClient>,
+) -> io::Result<Either<TcpStream, Box<TlsStream<TcpStream>>>> {
+    let tcp = TcpStream::connect(addr).await?;
+    match tls {
+        Some(tls) => {
+            let stream = tls.connect(tcp).await?;
+            Ok(Either::Right(Box::new(stream)))
+        }
+        None => Ok(Either::Left(tcp)),
+    }
+}
+
+async fn run(
+    addr: SocketAddr,
+    generation: u64,
+    tls: Option<Arc<TlsClient>>,
+    tx: Sender<EventMsg>,
+) {
     let mut retry = Duration::from_secs(u64::from(Timing::default().retry));
     loop {
-        let stream =
-            match timeout(Duration::from_secs(10), TcpStream::connect(addr))
-                .await
-                .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
-            {
-                Ok(stream) => stream,
-                Err(error) => {
-                    tracing::warn!(%addr, %error, "RTR connection failed");
-                    sleep(retry).await;
-                    continue;
-                }
-            };
+        let stream = match timeout(
+            Duration::from_secs(10),
+            connect(addr, tls.as_deref()),
+        )
+        .await
+        .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+        {
+            Ok(stream) => stream,
+            Err(error) => {
+                tracing::warn!(%addr, %error, "RTR connection failed");
+                sleep(retry).await;
+                continue;
+            }
+        };
         // Start a new connection with a reset query. Serial queries on the
         // established session are relative to its last committed table.
         let mut client =

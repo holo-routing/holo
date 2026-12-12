@@ -21,6 +21,29 @@ module holo-rpki {
         description "RTR server. Plain TCP is the default transport.";
         leaf address { type inet:ip-address; }
         leaf port { type inet:port-number { range "1..65535"; } }
+        container tls {
+          presence "Use mutually authenticated TLS 1.3 for this cache.";
+          leaf server-name {
+            type inet:domain-name;
+            mandatory true;
+            description "DNS identity in the cache certificate, independent of the dial address.";
+          }
+          leaf ca-file {
+            type string { length "1..max"; }
+            mandatory true;
+            description "PEM trust anchors for authenticating this cache.";
+          }
+          leaf certificate-file {
+            type string { length "1..max"; }
+            mandatory true;
+            description "PEM client certificate followed by its intermediate certificates.";
+          }
+          leaf private-key-file {
+            type string { length "1..max"; }
+            mandatory true;
+            description "PEM private key matching the router certificate.";
+          }
+        }
         leaf preference {
           type uint16;
           default 100;

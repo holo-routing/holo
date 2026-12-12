@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 //
 
+use std::pin::Pin;
 use std::time::SystemTime;
 
 use holo_northbound::{Path, PathElem};
@@ -12,8 +13,9 @@ use holo_utils::task::Task;
 use holo_yang::YANG_CTX;
 use itertools::join;
 use tokio::sync::mpsc::Sender;
-use tokio::sync::{oneshot, watch};
-use tokio_stream::wrappers::ReceiverStream;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio_stream::wrappers::UnboundedReceiverStream;
+use tokio_stream::{Stream, StreamExt};
 use tonic::service::interceptor::InterceptedService;
 use tonic::{Request, Response, Status, Streaming};
 use tracing::{trace, trace_span};
@@ -44,8 +46,9 @@ struct GNmiService {
 
 #[tonic::async_trait]
 impl proto::GNmi for GNmiService {
-    type SubscribeStream =
-        ReceiverStream<Result<proto::SubscribeResponse, Status>>;
+    type SubscribeStream = Pin<
+        Box<dyn Stream<Item = Result<proto::SubscribeResponse, Status>> + Send>,
+    >;
 
     async fn capabilities(
         &self,
@@ -142,9 +145,9 @@ impl proto::GNmi for GNmiService {
             // Fill-in update message.
             let models = &grpc_request.use_models;
             let update = match encoding {
-                proto::Encoding::Proto => self.gen_update_proto(dtree, models),
+                proto::Encoding::Proto => Self::gen_update_proto(dtree, models),
                 proto::Encoding::JsonIetf => {
-                    self.gen_update_ietf_json(dtree, models)
+                    Self::gen_update_ietf_json(dtree, models)
                 }
                 _ => unreachable!(),
             };
@@ -262,16 +265,97 @@ impl proto::GNmi for GNmiService {
 
     async fn subscribe(
         &self,
-        _request: Request<Streaming<proto::SubscribeRequest>>,
+        grpc_request: Request<Streaming<proto::SubscribeRequest>>,
     ) -> Result<Response<Self::SubscribeStream>, Status> {
-        // TODO: not implemented yet.
-        Err(Status::internal("unsupported RPC".to_owned()))
+        use proto::subscribe_request::Request::Subscribe;
+        use proto::subscribe_response::Response as Reply;
+
+        let yang_ctx = YANG_CTX.get().unwrap();
+        let grpc_request = grpc_request.into_inner().message().await?;
+        trace_span!("northbound").in_scope(|| {
+            trace_span!("server", name = "gnmi").in_scope(|| {
+                trace!(data = ?grpc_request, "received Subscribe() request");
+            });
+        });
+
+        let Some(Subscribe(list)) = grpc_request.and_then(|r| r.request) else {
+            return Err(Status::invalid_argument(
+                "Expected a SubscriptionList",
+            ));
+        };
+        let gen_update = match list.encoding() {
+            proto::Encoding::Proto => Self::gen_update_proto,
+            proto::Encoding::JsonIetf => Self::gen_update_ietf_json,
+            _ => return Err(Status::unimplemented("Unsupported encoding")),
+        };
+
+        if list.mode() != proto::subscription_list::Mode::Stream
+            || list.subscription.is_empty()
+        {
+            return Err(Status::unimplemented("Expected a list to stream"));
+        }
+
+        // TODO: only YANG notifications can be subscribed to.
+        let mut paths = vec![];
+        for entry in &list.subscription {
+            let mut path = list.prefix.clone().unwrap_or_default();
+            path.elem
+                .extend(entry.path.clone().unwrap_or_default().elem);
+            let path = format!("/{path}");
+            let snode = yang_ctx
+                .find_path(&path)
+                .map_err(|error| Status::invalid_argument(error.to_string()))?;
+            if snode.kind() != SchemaNodeKind::Notification
+                || entry.mode() == proto::SubscriptionMode::Sample
+                || entry.heartbeat_interval != 0
+            {
+                return Err(Status::unimplemented(
+                    "Only YANG notifications can be streamed, on change",
+                ));
+            }
+            paths.push(path);
+        }
+
+        // Register subscription with the northbound.
+        let (tx, rx) = mpsc::unbounded_channel();
+        let nb_request =
+            api::client::Request::Subscribe(api::client::SubscribeRequest {
+                path: None,
+                tx,
+            });
+        self.request_tx.send(nb_request).await.unwrap();
+
+        // Notifications have no current value to send before the sync response.
+        let updates = UnboundedReceiverStream::new(rx)
+            .filter(move |notification| {
+                paths.iter().any(|path| {
+                    notification
+                        .data
+                        .find_xpath(path)
+                        .is_ok_and(|mut dnodes| dnodes.next().is_some())
+                })
+            })
+            .map(move |notification| {
+                Reply::Update(proto::Notification {
+                    timestamp: get_timestamp(),
+                    update: gen_update(notification.data, &list.use_models),
+                    ..Default::default()
+                })
+            });
+        let output = tokio_stream::once(Reply::SyncResponse(true))
+            .chain(updates)
+            .map(|response| {
+                Ok(proto::SubscribeResponse {
+                    response: Some(response),
+                    extension: Default::default(),
+                })
+            });
+        Ok(Response::new(Box::pin(output)))
     }
 }
 
 impl GNmiService {
     fn gen_update_ietf_json(
-        &self,
         dtree: DataTree<'static>,
         _models: &[proto::ModelData],
     ) -> Vec<proto::Update> {
@@ -334,7 +418,6 @@ impl GNmiService {
     }
 
     fn gen_update_proto(
-        &self,
         dtree: DataTree<'static>,
         _models: &[proto::ModelData],
     ) -> Vec<proto::Update> {

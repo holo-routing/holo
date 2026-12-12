@@ -96,7 +96,7 @@ impl Caches {
                         if old.files.server_name == new.files.server_name
                             && old.files.ca_file == new.files.ca_file =>
                     {
-                        // Same authenticated cache after a credential change.
+                        // Same authenticated cache, including explicit PEM reload.
                         retained = session.snapshot.clone();
                     }
                     // A change of transport, trust anchors or cache identity
@@ -117,6 +117,27 @@ impl Caches {
             );
         }
         self.select(ibus);
+    }
+
+    pub(crate) fn reload_tls(
+        &mut self,
+        addr: SocketAddr,
+        events: &Sender<EventMsg>,
+        ibus: &IbusChannelsTx,
+    ) -> io::Result<()> {
+        let cfg = self.config.get_mut(&addr).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "unknown RTR cache")
+        })?;
+        let old = cfg.tls.as_ref().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "RTR cache uses plain TCP",
+            )
+        })?;
+        // Load and validate the entire replacement before touching the session.
+        cfg.tls = Some(old.files.load()?);
+        self.configure(events, ibus);
+        Ok(())
     }
 
     pub fn update(

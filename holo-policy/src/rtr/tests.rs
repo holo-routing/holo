@@ -312,7 +312,7 @@ mod mutual_tls {
     }
 
     #[tokio::test]
-    async fn rtr_reset_over_mutual_tls() {
+    async fn rtr_reset_and_credential_rotation() {
         let dir = tempfile::tempdir().unwrap();
         let ca = ca("cache CA");
         let (files, first) = client_files(dir.path(), &ca);
@@ -362,7 +362,59 @@ mod mutual_tls {
             panic!("missing sync")
         };
         caches.update(addr, old_generation, event, &tx, &bus);
+        let old = caches.active.as_ref().unwrap().1.clone();
+
+        // A nonmatching key rejects the reload before disconnecting.
+        fs::write(
+            &files.private_key_file,
+            KeyPair::generate().unwrap().serialize_pem(),
+        )
+        .unwrap();
+        assert!(caches.reload_tls(addr, &tx, &bus).is_err());
+        assert_eq!(caches.sessions[&addr].generation, old_generation);
         assert!(caches.sessions[&addr].connected);
+
+        let (_, second) = client_files(dir.path(), &ca);
+        caches.reload_tls(addr, &tx, &bus).unwrap();
+        let current = &caches.active.as_ref().unwrap().1;
+        assert!(Arc::ptr_eq(&old.table, &current.table));
+        assert_eq!(current.deadline, old.deadline);
+        let new_socket = handshake().await;
+        assert_eq!(
+            new_socket.get_ref().1.peer_certificates().unwrap()[0],
+            *second.der()
+        );
+
+        // Events from the replaced connection cannot expire its successor.
+        let generation = caches.sessions[&addr].generation;
+        caches.update(
+            addr,
+            old_generation,
+            Update::Expire(old.deadline),
+            &tx,
+            &bus,
+        );
+        assert!(caches.active.is_some());
+        tokio::time::pause();
+        tokio::time::advance(
+            old.deadline.saturating_duration_since(Instant::now())
+                + Duration::from_secs(1),
+        )
+        .await;
+        loop {
+            let EventMsg::Rtr(addr, source, event) = rx.recv().await.unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(source, generation);
+            let expired =
+                matches!(event, Update::Expire(d) if d == old.deadline);
+            caches.update(addr, source, event, &tx, &bus);
+            if expired {
+                break;
+            }
+        }
+        assert!(caches.active.is_none());
     }
 
     #[tokio::test]

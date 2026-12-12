@@ -9,6 +9,16 @@ module holo-rpki {
   organization "Holo Routing Stack";
   description "RTR cache configuration and route origin validation policy.";
 
+  rpc reload-rtr-tls {
+    description
+      "Re-read the PEM files for one TLS cache and reconnect with the new
+       credentials. A local loading error leaves the current session intact.";
+    input {
+      leaf address { type inet:ip-address; mandatory true; }
+      leaf port { type inet:port-number { range "1..65535"; } mandatory true; }
+    }
+  }
+
   notification cache-availability-change {
     description "Raised when usable RTR data becomes available or unavailable.";
     leaf available { type boolean; mandatory true; }

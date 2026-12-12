@@ -125,3 +125,59 @@ encoding: json_ietf
 
 `gnmic` reads `~/.gnmic.yaml` by default, reducing the command above to `gnmic -a 198.51.100.1:9339 get --path /ietf-routing:routing`.
 It is also the safer option, since command-line arguments can be read by any local user, whereas the file is protected by its permissions.
+
+### BGP route origin validation
+
+Build holod with the BGP and policy components. Configure RTR cache endpoints
+under `/ietf-routing-policy:routing-policy/holo-rpki:rpki`.
+This RFC 7951 configuration fragment enables observation for IPv4 and IPv6 unicast.
+
+```json
+{
+  "ietf-routing-policy:routing-policy": {
+    "holo-rpki:rpki": {
+      "cache": [
+        { "address": "192.0.2.10", "port": 323, "preference": 10 },
+        { "address": "192.0.2.11", "port": 323, "preference": 20 }
+      ]
+    }
+  }
+}
+```
+
+Holo connects using plain TCP. Use this mode on a
+trusted management network. Among synchronized caches it
+prefers a connected cache, then the lowest preference. Each cache supplies a
+complete independent dataset. The `rpki/status` container reports availability,
+the active endpoint, serial, last synchronization, expiry, and IPv4/IPv6 payload
+counts. Each neighbor's pre-policy Adj-RIB-In shows `holo-bgp:origin-validation-state`
+on individual paths, including paths rejected by import policy.
+
+To enforce ROV, insert the following statement before any unconditional accept
+in the desired import policy. Other announcements continue through that policy.
+
+```json
+{
+  "name": "00-reject-invalid",
+  "conditions": {
+    "ietf-bgp-policy:bgp-conditions": {
+      "holo-rpki:origin-validation-state": "invalid"
+    }
+  },
+  "actions": { "policy-result": "reject-route" }
+}
+```
+
+The same condition supports `valid` and `not-found` and can be used in
+redistribution and export policies. On export, ordinary statements run first.
+ROV statements then evaluate the outgoing origin after ordinary AS-path changes.
+Put origin-changing actions in ordinary export statements. Holo suppresses an
+announcement if a conditional rewrite changes the validation result used to
+permit it. A terminal rejection prevents advertisement.
+
+A disconnect preserves the last completed transfer until its expiry. When the
+last usable dataset expires, Holo sends the `holo-rpki:cache-availability-change`
+notification with `available=false`, logs a warning, and reevaluates routes.
+All ROV conditions are then unmatched and ordinary policy, including its default
+action, determines the result. A successful resynchronization sends
+`available=true` and reapplies validation locally.

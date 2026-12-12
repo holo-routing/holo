@@ -5,7 +5,10 @@ use std::sync::Arc;
 
 use holo_protocol::{InstanceChannelsTx, ProtocolInstance};
 use holo_utils::ibus::{IbusMsg, ibus_channels};
-use holo_utils::policy::DefaultPolicyType;
+use holo_utils::policy::{
+    BgpPolicyCondition, DefaultPolicyType, Policy, PolicyAction,
+    PolicyCondition, PolicyStmt,
+};
 use holo_utils::rpki::{ValidationState, VrpTable};
 use tokio::sync::mpsc;
 
@@ -37,6 +40,19 @@ async fn revalidate_received_paths_and_discard_superseded_work() {
     for (prefix, asn) in prefixes.into_iter().zip([64513, 64514]) {
         assert!(table.update(prefix.into(), asn, 25, true));
     }
+    let mut reject = PolicyStmt::new("invalid".to_owned());
+    reject.condition_add(PolicyCondition::Bgp(
+        BgpPolicyCondition::OriginValidation(ValidationState::Invalid),
+    ));
+    reject.action_add(PolicyAction::Accept(false));
+    let policy = Policy {
+        name: "rov".into(),
+        stmts: BTreeMap::from([(reject.name.clone(), reject)]),
+    };
+    instance
+        .shared
+        .policies
+        .insert(policy.name.clone(), Arc::new(policy));
     instance.shared.vrps = Some(Arc::new(table.clone()));
 
     let nbr = instance.neighbors.get_mut(&peer).unwrap();
@@ -50,6 +66,7 @@ async fn revalidate_received_paths_and_discard_superseded_work() {
             safi: Safi::Unicast,
         },
     );
+    nbr.config.apply_policy.import_policy.insert("rov".into());
     nbr.config.apply_policy.default_import_policy =
         DefaultPolicyType::AcceptRoute;
     let index = nbr.index;
@@ -101,7 +118,7 @@ async fn revalidate_received_paths_and_discard_superseded_work() {
         states(&instance),
         [
             (Some(ValidationState::Valid), true),
-            (Some(ValidationState::Invalid), true)
+            (Some(ValidationState::Invalid), false)
         ]
     );
 
@@ -120,12 +137,7 @@ async fn revalidate_received_paths_and_discard_superseded_work() {
         table: Some(Arc::new(table)),
         changed: Some(Arc::new(vec![corrected])),
     });
-    let mut stale_rejection = jobs.try_recv().unwrap();
-    let PolicyApplyMsg::Neighbor { default_policy, .. } = &mut stale_rejection
-    else {
-        unreachable!();
-    };
-    *default_policy = DefaultPolicyType::RejectRoute;
+    let stale_rejection = jobs.try_recv().unwrap();
     instance.process_ibus_msg(IbusMsg::RpkiUpdate {
         table: None,
         changed: None,

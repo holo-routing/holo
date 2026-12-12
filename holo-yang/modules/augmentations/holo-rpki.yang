@@ -3,6 +3,7 @@ module holo-rpki {
   namespace "http://holo-routing.org/yang/holo-rpki";
   prefix hr;
   import ietf-routing-policy { prefix rt-pol; }
+  import ietf-bgp-policy { prefix bp; }
   import ietf-inet-types { prefix inet; }
   import ietf-yang-types { prefix yang; }
   organization "Holo Routing Stack";
@@ -37,6 +38,14 @@ module holo-rpki {
         leaf ipv4-payloads { type uint32; }
         leaf ipv6-payloads { type uint32; }
       }
+    }
+  }
+  augment "/rt-pol:routing-policy/rt-pol:policy-definitions/"
+        + "rt-pol:policy-definition/rt-pol:statements/rt-pol:statement/"
+        + "rt-pol:conditions/bp:bgp-conditions" {
+    leaf origin-validation-state {
+      type enumeration { enum valid; enum invalid; enum not-found; }
+      description "Match the local ROV result. No value matches when data is unavailable.";
     }
   }
 }

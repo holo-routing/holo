@@ -45,7 +45,7 @@ pub struct Northbound {
     rollback_log: RollbackLog,
     // Validation functions.
     validation_fns: Vec<ValidateFn>,
-    // Maps each configuration node to the index of its data provider.
+    // Maps configuration and directly owned RPC nodes to their data provider.
     provider_paths: HashMap<String, usize>,
     // List of northbound servers.
     servers: Vec<Task<()>>,
@@ -137,7 +137,7 @@ impl Northbound {
         let (rx_clients, servers) = start_servers(config, users);
 
         // Resolve the data provider that owns each configuration node.
-        let provider_paths = resolve_provider_paths(&registered_paths);
+        let provider_paths = resolve_provider_paths(registered_paths);
 
         Northbound {
             running_config,
@@ -625,7 +625,24 @@ impl Northbound {
             .unwrap();
         debug!(data = %data_json, "RPC invocation received");
 
-        for daemon_tx in self.providers.iter() {
+        // Directly owned operations go only to their provider. Other RPCs may
+        // be relayed by a base component to a routing protocol instance.
+        let rpc = data
+            .traverse()
+            .find(|node| {
+                matches!(
+                    node.schema().kind(),
+                    yang5::schema::SchemaNodeKind::Rpc
+                        | yang5::schema::SchemaNodeKind::Action
+                )
+            })
+            .ok_or(Error::Execute(northbound::error::Error::RpcNotFound))?;
+        let providers = match self.provider_paths.get(&rpc.schema().data_path())
+        {
+            Some(&index) => std::slice::from_ref(&self.providers[index]),
+            None => self.providers.as_slice(),
+        };
+        for daemon_tx in providers {
             // Prepare request.
             let (responder_tx, responder_rx) = oneshot::channel();
             let request =
@@ -633,10 +650,17 @@ impl Northbound {
                     data: data.duplicate().map_err(Error::YangInternal)?,
                     responder: Some(responder_tx),
                 });
-            daemon_tx.send(request).await.unwrap();
+            daemon_tx.send(request).await.map_err(|_| {
+                Error::Execute(northbound::error::Error::RelayUnreachable)
+            })?;
 
             // Receive response.
-            let response = responder_rx.await.unwrap().unwrap();
+            let response = responder_rx
+                .await
+                .map_err(|_| {
+                    Error::Execute(northbound::error::Error::RelayUnreachable)
+                })?
+                .map_err(Error::Execute)?;
 
             // Combine all responses into a single data tree.
             dtree.merge(&response.data).map_err(Error::YangInternal)?;
@@ -836,7 +860,7 @@ fn start_users_watch(ibus_tx: &ibus::IbusChannelsTx) -> watch::Receiver<Users> {
 }
 
 // Registers the YANG paths and validation functions of a data provider.
-fn register_provider<P: Provider>(
+fn register_provider<P: Provider + northbound::rpc::Provider>(
     index: usize,
     registered_paths: &mut HashMap<String, usize>,
     validation_fns: &mut Vec<ValidateFn>,
@@ -845,6 +869,9 @@ fn register_provider<P: Provider>(
         registered_paths.insert(path.to_owned(), index);
     }
 
+    for path in P::YANG_OPS.rpc.keys() {
+        registered_paths.insert((*path).to_owned(), index);
+    }
     validation_fns.extend(P::validation_fns());
 }
 
@@ -854,17 +881,16 @@ fn register_provider<P: Provider>(
 // to the provider owning their closest registered ancestor, which relays the
 // configuration to the appropriate child instance.
 fn resolve_provider_paths(
-    registered_paths: &HashMap<String, usize>,
+    mut provider_paths: HashMap<String, usize>,
 ) -> HashMap<String, usize> {
     let yang_ctx = YANG_CTX.get().unwrap();
-    let mut provider_paths = HashMap::new();
 
     for snode in yang_ctx.traverse().filter(|snode| snode.is_config()) {
         let path = snode.data_path();
         let mut ancestor = path.as_str();
         loop {
-            if let Some(index) = registered_paths.get(ancestor) {
-                provider_paths.insert(path.clone(), *index);
+            if let Some(&index) = provider_paths.get(ancestor) {
+                provider_paths.insert(path.clone(), index);
                 break;
             }
             let Some(index) = ancestor.rfind('/') else {

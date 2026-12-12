@@ -255,6 +255,7 @@ pub enum PolicyCondition {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 #[derive(Deserialize, Serialize)]
 pub enum BgpPolicyConditionType {
+    OriginValidation,
     LocalPref,
     Med,
     Origin,
@@ -275,6 +276,7 @@ pub enum BgpPolicyConditionType {
 #[derive(Clone, Debug, EnumAsInner)]
 #[derive(Deserialize, Serialize)]
 pub enum BgpPolicyCondition {
+    OriginValidation(crate::rpki::ValidationState),
     LocalPref {
         value: u32,
         op: BgpEqOperator,
@@ -773,6 +775,9 @@ impl BgpPolicyCondition {
                 BgpPolicyConditionType::LocalPref
             }
             BgpPolicyCondition::Med { .. } => BgpPolicyConditionType::Med,
+            BgpPolicyCondition::OriginValidation(..) => {
+                BgpPolicyConditionType::OriginValidation
+            }
             BgpPolicyCondition::Origin(..) => BgpPolicyConditionType::Origin,
             BgpPolicyCondition::MatchAfiSafi { .. } => {
                 BgpPolicyConditionType::MatchAfiSafi

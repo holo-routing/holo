@@ -75,6 +75,7 @@ pub(crate) fn resolve_policies(
 // the specified channel.
 pub(crate) fn neighbor_apply(
     version: u64,
+    export_validation: Option<(u32, &holo_utils::rpki::VrpTable)>,
     policy_type: PolicyType,
     nbr_addr: IpAddr,
     afi_safi: AfiSafi,
@@ -94,6 +95,7 @@ pub(crate) fn neighbor_apply(
     let mut modified: BTreeMap<Attrs, Vec<IpNetwork>> = BTreeMap::new();
     for prefix in prefixes {
         match process_policies(
+            export_validation,
             policy_type,
             afi_safi,
             prefix,
@@ -155,6 +157,7 @@ pub(crate) fn redistribute_apply(
 ) {
     // Process routing policies.
     let result = process_policies(
+        None,
         PolicyType::Import,
         afi_safi,
         prefix,
@@ -183,6 +186,7 @@ pub(crate) fn redistribute_apply(
 // borrowed variant of the returned copy-on-write value means the route was
 // accepted unmodified.
 fn process_policies<'a>(
+    export_validation: Option<(u32, &holo_utils::rpki::VrpTable)>,
     policy_type: PolicyType,
     afi_safi: AfiSafi,
     prefix: IpNetwork,
@@ -193,47 +197,91 @@ fn process_policies<'a>(
 ) -> PolicyResult<Cow<'a, RoutePolicyInfo>> {
     let mut rpinfo = Cow::Borrowed(rpinfo);
 
-    for stmt in policies.iter().flat_map(|policy| policy.stmts.values()) {
-        // Check if all conditions in the policy statement are satisfied.
-        if !stmt.conditions.values().all(|condition| {
-            process_stmt_condition(
-                afi_safi, &prefix, &rpinfo, condition, match_sets,
-            )
-        }) {
-            continue;
-        }
-
-        // Process actions defined in the policy statement.
-        let mut accept = false;
-        for action in stmt.actions.values() {
-            // The "policy-result" action doesn't modify the route, so
-            // handle it here to keep the route policy info borrowed.
-            if let PolicyAction::Accept(value) = action {
-                if !*value {
-                    return PolicyResult::Reject;
-                }
-                accept = true;
+    let mut accepted = false;
+    // On export, evaluate ROV statements against the final origin after the
+    // ordinary outbound transformations. A terminal ordinary reject still wins.
+    let rov_condition = holo_utils::policy::PolicyConditionType::Bgp(
+        holo_utils::policy::BgpPolicyConditionType::OriginValidation,
+    );
+    let stages: &[bool] = if policy_type == PolicyType::Export {
+        &[false, true]
+    } else {
+        &[false]
+    };
+    for &validation_stage in stages {
+        let mut matched_validation = None;
+        let mut export_state = None;
+        for stmt in policies.iter().flat_map(|policy| policy.stmts.values()) {
+            if policy_type == PolicyType::Export
+                && stmt.conditions.contains_key(&rov_condition)
+                    != validation_stage
+            {
+                continue;
+            }
+            let validation = if validation_stage {
+                export_validation.map(|(asn, table)| {
+                    *export_state.get_or_insert_with(|| {
+                        table.validate(prefix, rpinfo.attrs.base.origin_as(asn))
+                    })
+                })
+            } else {
+                rpinfo.validation
+            };
+            // Check if all conditions in the policy statement are satisfied.
+            if !stmt.conditions.values().all(|condition| {
+                process_stmt_condition(
+                    afi_safi, &prefix, &rpinfo, condition, match_sets,
+                    validation,
+                )
+            }) {
                 continue;
             }
 
-            process_stmt_action(
-                &mut rpinfo.to_mut().attrs,
-                action,
-                policy_type,
-                match_sets,
-            );
-        }
+            if validation_stage {
+                matched_validation = validation;
+            }
+            // Process actions defined in the policy statement.
+            let mut accept = false;
+            for action in stmt.actions.values() {
+                // The "policy-result" action doesn't modify the route, so
+                // handle it here to keep the route policy info borrowed.
+                if let PolicyAction::Accept(value) = action {
+                    if !*value {
+                        return PolicyResult::Reject;
+                    }
+                    accept = true;
+                    continue;
+                }
 
-        // An "accept-route" action terminates the evaluation of the policy
-        // chain.
-        if accept {
-            return PolicyResult::Accept(rpinfo);
+                process_stmt_action(
+                    &mut rpinfo.to_mut().attrs,
+                    action,
+                    policy_type,
+                    match_sets,
+                );
+            }
+
+            // An "accept-route" action terminates the evaluation of the policy
+            // chain.
+            if accept {
+                accepted = true;
+                break;
+            }
+        }
+        // A conditional path rewrite must not advertise a route whose final
+        // state contradicts the condition that permitted it.
+        if let (Some(matched), Some((asn, table))) =
+            (matched_validation, export_validation)
+            && table.validate(prefix, rpinfo.attrs.base.origin_as(asn))
+                != matched
+        {
+            return PolicyResult::Reject;
         }
     }
 
     // Apply the default policy once the end of the policy chain is reached
     // without a final route disposition.
-    if default_policy == DefaultPolicyType::RejectRoute {
+    if !accepted && default_policy == DefaultPolicyType::RejectRoute {
         return PolicyResult::Reject;
     }
 
@@ -249,6 +297,7 @@ fn process_stmt_condition(
     rpinfo: &RoutePolicyInfo,
     condition: &PolicyCondition,
     match_sets: &MatchSets,
+    validation: Option<holo_utils::rpki::ValidationState>,
 ) -> bool {
     let attrs = &rpinfo.attrs;
     match condition {
@@ -306,12 +355,16 @@ fn process_stmt_condition(
         }
         // "bgp-conditions"
         PolicyCondition::Bgp(condition) => {
+            if let BgpPolicyCondition::OriginValidation(state) = condition {
+                return validation == Some(*state);
+            }
             let RouteOrigin::Neighbor { remote_addr, .. } = &rpinfo.origin
             else {
                 return true;
             };
 
             match condition {
+                BgpPolicyCondition::OriginValidation(_) => unreachable!(),
                 // "local-pref"
                 BgpPolicyCondition::LocalPref { value, op } => attrs
                     .base
@@ -569,5 +622,68 @@ fn action_set_comm<T>(
         && list.0.is_empty()
     {
         *comm_list = None;
+    }
+}
+
+#[cfg(test)]
+mod rpki_tests {
+    use holo_utils::policy::{BgpPolicyAction, PolicyStmt};
+    use holo_utils::protocol::Protocol;
+    use holo_utils::rpki::{ValidationState, VrpTable};
+
+    use super::*;
+
+    #[test]
+    fn validate_redistribution_and_final_export_origin() {
+        let prefix: IpNetwork = "2001:db8::/32".parse().unwrap();
+        let asn = 64512;
+        let mut vrps = VrpTable::default();
+        vrps.update(prefix, asn, 32, true);
+        let mut route = RoutePolicyInfo::new(
+            RouteOrigin::Protocol(Protocol::DIRECT),
+            RouteType::Internal,
+            None,
+            None,
+            Default::default(),
+        );
+        let mut guard = PolicyStmt::new("10".into());
+        guard.condition_add(PolicyCondition::Bgp(
+            BgpPolicyCondition::OriginValidation(ValidationState::Invalid),
+        ));
+        guard.action_add(PolicyAction::Accept(false));
+        let mut policy = Policy {
+            name: "rov".into(),
+            stmts: BTreeMap::from([(guard.name.clone(), guard)]),
+        };
+        route.validation = Some(ValidationState::Invalid);
+        let apply = |kind, r: &RoutePolicyInfo, policy: Policy| {
+            matches!(
+                process_policies(
+                    Some((asn, &vrps)),
+                    kind,
+                    AfiSafi::Ipv6Unicast,
+                    prefix,
+                    r,
+                    &[Arc::new(policy)],
+                    &MatchSets::default(),
+                    DefaultPolicyType::AcceptRoute
+                ),
+                PolicyResult::Accept(_)
+            )
+        };
+        assert!(!apply(PolicyType::Import, &route, policy.clone()));
+        route.validation = None;
+        assert!(apply(PolicyType::Import, &route, policy.clone()));
+        assert!(apply(PolicyType::Export, &route, policy.clone()));
+        let mut rewrite = PolicyStmt::new("20".into());
+        rewrite.action_add(PolicyAction::Bgp(
+            BgpPolicyAction::SetAsPathPrepent {
+                asn: 64513,
+                repeat: None,
+            },
+        ));
+        rewrite.action_add(PolicyAction::Accept(true));
+        policy.stmts.insert(rewrite.name.clone(), rewrite);
+        assert!(!apply(PolicyType::Export, &route, policy));
     }
 }

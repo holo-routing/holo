@@ -757,6 +757,10 @@ fn apply_statement(policy: &mut Policy, stmt_name: String, change: PolicyDefinit
                         };
                     }
                 }
+                PolicyDefinitionStatementEntryChange::ConditionsBgpConditionsOriginValidationState(state) => match state {
+                    Some(state) => stmt.condition_add(PolicyCondition::Bgp(BgpPolicyCondition::OriginValidation(state))),
+                    None => stmt.condition_remove(PolicyConditionType::Bgp(BgpPolicyConditionType::OriginValidation)),
+                },
                 PolicyDefinitionStatementEntryChange::ConditionsBgpConditionsOriginEq(origin) => match origin {
                     Some(origin) => stmt.condition_add(PolicyCondition::Bgp(BgpPolicyCondition::Origin(origin))),
                     None => stmt.condition_remove(PolicyConditionType::Bgp(BgpPolicyConditionType::Origin)),

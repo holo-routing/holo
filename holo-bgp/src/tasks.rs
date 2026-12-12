@@ -232,6 +232,9 @@ pub mod messages {
             Neighbor {
                 #[serde(skip)]
                 version: u64,
+                #[serde(skip)]
+                export_validation:
+                    Option<(u32, Arc<holo_utils::rpki::VrpTable>)>,
                 policy_type: PolicyType,
                 nbr_addr: IpAddr,
                 afi_safi: AfiSafi,
@@ -269,6 +272,7 @@ impl messages::output::PolicyApplyMsg {
         match self {
             messages::output::PolicyApplyMsg::Neighbor {
                 version,
+                export_validation,
                 policy_type,
                 nbr_addr,
                 afi_safi,
@@ -280,6 +284,9 @@ impl messages::output::PolicyApplyMsg {
             } => {
                 policy::neighbor_apply(
                     version,
+                    export_validation
+                        .as_ref()
+                        .map(|(asn, t)| (*asn, t.as_ref())),
                     policy_type,
                     nbr_addr,
                     afi_safi,

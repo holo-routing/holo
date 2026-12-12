@@ -117,6 +117,13 @@ static IDENTITY_TYPES: &[(&str, TypeSpec)] = &[
 // Routing-policy-specific YANG leaf types.
 static LEAF_TYPES: &[(&str, TypeSpec)] = &[
     (
+        "/ietf-routing-policy:routing-policy/policy-definitions/policy-definition/statements/statement/conditions/ietf-bgp-policy:bgp-conditions/holo-rpki:origin-validation-state",
+        TypeSpec {
+            rust_type: "holo_utils::rpki::ValidationState",
+            copy_semantics: true,
+        },
+    ),
+    (
         "/ietf-routing-policy:routing-policy/defined-sets/prefix-sets/prefix-set/mode",
         TypeSpec {
             rust_type: "AddressFamily",

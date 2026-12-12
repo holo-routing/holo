@@ -515,7 +515,7 @@ fn import_prefixes<A: AddressFamily>(
         route.validation = validation;
         policy_apply_tasks.enqueue(PolicyApplyMsg::Neighbor {
             version,
-
+            export_validation: None,
             policy_type: PolicyType::Import,
             nbr_addr: nbr.remote_addr,
             afi_safi: A::AFI_SAFI,
@@ -1276,7 +1276,7 @@ pub(crate) fn advertise_routes<A>(
         for prefixes in prefixes.chunks(POLICY_APPLY_BATCH_SIZE_MAX) {
             let msg = PolicyApplyMsg::Neighbor {
                 version,
-
+                export_validation: shared.vrps.clone().map(|t| (local_as, t)),
                 policy_type: PolicyType::Export,
                 nbr_addr: nbr.remote_addr,
                 afi_safi: A::AFI_SAFI,

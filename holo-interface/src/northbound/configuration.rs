@@ -260,7 +260,7 @@ impl Provider for Master {
 
     const YANG_OPS_CONFIG: YangConfigOps<ConfigChange> = config::YANG_OPS_CONFIG;
 
-    fn prepare(&mut self, change: &ConfigChange, _resource: &mut Option<Resource>, event_queue: &mut BTreeSet<Event>) -> Result<(), PrepareError> {
+    fn prepare(&mut self, change: &ConfigChange, _dnode: &yang5::data::DataNodeRef<'_>, _resource: &mut Option<Resource>, event_queue: &mut BTreeSet<Event>) -> Result<(), PrepareError> {
         prepare_master(self, change, event_queue)
     }
 

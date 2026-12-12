@@ -541,6 +541,7 @@ fn process_ibus_msg(
             // Interface address delete notification.
             ibus::rx::process_addr_del(instance, msg);
         }
+        IbusMsg::RpkiUpdate { table, .. } => instance.shared.vrps = table,
         IbusMsg::PolicyMatchSetsUpd(match_sets) => {
             // Update the local copy of the policy match sets.
             instance.shared.policy_match_sets = match_sets;

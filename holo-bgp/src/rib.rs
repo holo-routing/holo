@@ -143,6 +143,7 @@ pub struct LocalRoute {
 // A route at a single policy stage.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Route {
+    pub received_origin: Option<u32>,
     pub attrs: Arc<RouteAttrs>,
     pub last_modified: Instant,
 }
@@ -418,6 +419,7 @@ impl AdjRib {
 impl Route {
     pub(crate) fn new(attrs: Arc<RouteAttrs>, last_modified: Instant) -> Route {
         Route {
+            received_origin: None,
             attrs,
             last_modified,
         }
@@ -1155,6 +1157,7 @@ pub(crate) fn attrs_export_update<A>(
 ) where
     A: AddressFamily,
 {
+    attrs.base.reconstruct_as_path();
     match nbr.peer_type {
         PeerType::Internal => {
             // Attach LOCAL_PREF with default value if it's missing.
@@ -1231,6 +1234,12 @@ pub(crate) fn attrs_tx_update<A>(
         // Remove the LOCAL_PREF attribute in case an export policy has set
         // it, as it can't be sent to external peers.
         attrs.base.local_pref = None;
+    }
+
+    if !nbr.capabilities_nego.contains(
+        &crate::packet::message::NegotiatedCapability::FourOctetAsNumber,
+    ) {
+        attrs.base.prepare_two_octet_path();
     }
 
     // An unset next hop at this point means an export policy requested next

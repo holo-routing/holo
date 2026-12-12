@@ -446,9 +446,11 @@ fn process_nbr_reach_prefixes<A>(
         PeerType::External => RouteType::External,
     };
 
+    let received_origin = attrs.base.origin_as(local_asn);
     if nbr.config.as_path_options.replace_peer_as {
         // Replace occurrences of the peer's AS in the AS_PATH with the local
         // autonomous system number.
+        attrs.base.reconstruct_as_path();
         attrs.base.as_path.replace(nbr.config.peer_as, local_asn);
     }
 
@@ -460,7 +462,8 @@ fn process_nbr_reach_prefixes<A>(
     for prefix in &nlri_prefixes {
         let dest = table.prefixes.entry(*prefix).or_default();
         let adj_rib = dest.adj_rib.entry(nbr.index).or_default();
-        let route = Route::new(route_attrs.clone(), now);
+        let mut route = Route::new(route_attrs.clone(), now);
+        route.received_origin = received_origin;
         adj_rib.update_in_pre(origin, route_type, route, counters);
     }
 
@@ -1074,6 +1077,7 @@ pub(crate) fn advertise_routes<A>(
         let dest = table.prefixes.get_mut(&prefix).unwrap();
         let adj_rib = dest.adj_rib.entry(nbr.index).or_default();
         adj_rib.update_out_pre(Route {
+            received_origin: None,
             attrs: route_attrs.clone(),
             last_modified: route.last_modified,
         });

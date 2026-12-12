@@ -215,3 +215,20 @@ permissions to the account running `holod`. That account also needs read access
 to both certificate files. A transport or peer identity change requires a fresh
 snapshot under the new configuration. A TLS handshake failure retries TLS on
 that endpoint and follows the ordinary cache failover and expiry rules.
+
+After replacing PEM files at the configured paths, invoke the per-cache YANG RPC
+through Holo's `Northbound.Execute` API with this operation as the data tree.
+
+```json
+{
+  "holo-rpki:reload-rtr-tls": {
+    "address": "192.0.2.10",
+    "port": 324
+  }
+}
+```
+
+A successful reload starts a new connection to that cache. Its last authenticated
+snapshot keeps its original expiry deadline while the cache resynchronizes.
+An unreadable PEM file or mismatched key returns an RPC error and leaves the
+current session serving with its previously loaded credentials.

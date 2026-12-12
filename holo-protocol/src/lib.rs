@@ -99,6 +99,8 @@ pub struct InstanceShared {
     pub label_manager: Arc<Mutex<LabelManager>>,
     // List of key-chains.
     pub keychains: Keychains,
+    #[new(default)]
+    pub vrps: Option<Arc<holo_utils::rpki::VrpTable>>,
     // List of policy match sets.
     pub policy_match_sets: Arc<MatchSets>,
     // List of routing policies.

@@ -96,12 +96,14 @@ pub struct TcpListenerTask {
 
 #[derive(Debug)]
 pub struct PolicyApplyTasks {
+    version: Arc<std::sync::atomic::AtomicU64>,
     pub tx: crossbeam_channel::Sender<PolicyApplyMsg>,
     _tasks: Vec<Task<()>>,
 }
 
 #[derive(Clone, Debug)]
 pub struct ProtocolInputChannelsTx {
+    policy_version: Arc<std::sync::atomic::AtomicU64>,
     // TCP accept event.
     pub tcp_accept: Sender<TcpAcceptMsg>,
     // TCP connect event.
@@ -347,6 +349,7 @@ impl ProtocolInstance for Instance {
         let (decision_processp, decision_processc) = mpsc::channel(1);
 
         let tx = ProtocolInputChannelsTx {
+            policy_version: Arc::new(std::sync::atomic::AtomicU64::new(1)),
             tcp_accept: tcp_acceptp,
             tcp_connect: tcp_connectp,
             nbr_msg_rx: nbr_msg_rxp,
@@ -426,6 +429,7 @@ impl InstanceState {
             })
             .collect();
         let policy_apply_tasks = PolicyApplyTasks {
+            version: instance_tx.protocol_input.policy_version.clone(),
             tx: policy_tx,
             _tasks: tasks,
         };
@@ -501,6 +505,11 @@ impl MessageReceiver<ProtocolInputMsg> for ProtocolInputChannelsRx {
 // ===== impl PolicyApplyTasks, =====
 
 impl PolicyApplyTasks {
+    pub(crate) fn next_version(&self) -> u64 {
+        self.version
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub(crate) fn enqueue(&self, msg: PolicyApplyMsg) {
         let _ = self.tx.send(msg);
     }
@@ -541,9 +550,21 @@ fn process_ibus_msg(
             // Interface address delete notification.
             ibus::rx::process_addr_del(instance, msg);
         }
+        IbusMsg::RpkiUpdate { table, changed } => {
+            instance.shared.vrps = table;
+            if changed.as_ref().is_none_or(|v| !v.is_empty()) {
+                events::revalidate(
+                    instance,
+                    changed.as_ref().map(|v| v.as_slice()),
+                );
+            }
+        }
         IbusMsg::PolicyMatchSetsUpd(match_sets) => {
             // Update the local copy of the policy match sets.
             instance.shared.policy_match_sets = match_sets;
+            if instance.shared.vrps.is_some() {
+                events::revalidate(instance, None);
+            }
         }
         IbusMsg::PolicyUpd(policy) => {
             // Update the local copy of the policy definition.
@@ -551,10 +572,16 @@ fn process_ibus_msg(
                 .shared
                 .policies
                 .insert(policy.name.clone(), policy.clone());
+            if instance.shared.vrps.is_some() {
+                events::revalidate(instance, None);
+            }
         }
         IbusMsg::PolicyDel(policy_name) => {
             // Remove the local copy of the policy definition.
             instance.shared.policies.remove(&policy_name);
+            if instance.shared.vrps.is_some() {
+                events::revalidate(instance, None);
+            }
         }
         IbusMsg::RouteRedistributeAdd(msg) => {
             // Route redistribute update notification.
@@ -633,6 +660,7 @@ fn process_protocol_msg(
         // Policy result.
         ProtocolInputMsg::PolicyResult(msg) => match msg {
             PolicyResultMsg::Neighbor {
+                version,
                 policy_type,
                 afi_safi,
                 nbr_addr,
@@ -640,38 +668,39 @@ fn process_protocol_msg(
             } => match (policy_type, afi_safi) {
                 (PolicyType::Import, AfiSafi::Ipv4Unicast) => {
                     events::process_nbr_policy_import::<Ipv4Unicast>(
-                        instance, neighbors, nbr_addr, routes,
+                        instance, neighbors, nbr_addr, version, routes,
                     )?
                 }
                 (PolicyType::Import, AfiSafi::Ipv6Unicast) => {
                     events::process_nbr_policy_import::<Ipv6Unicast>(
-                        instance, neighbors, nbr_addr, routes,
+                        instance, neighbors, nbr_addr, version, routes,
                     )?
                 }
                 (PolicyType::Export, AfiSafi::Ipv4Unicast) => {
                     events::process_nbr_policy_export::<Ipv4Unicast>(
-                        instance, neighbors, nbr_addr, routes,
+                        instance, neighbors, nbr_addr, version, routes,
                     )?
                 }
                 (PolicyType::Export, AfiSafi::Ipv6Unicast) => {
                     events::process_nbr_policy_export::<Ipv6Unicast>(
-                        instance, neighbors, nbr_addr, routes,
+                        instance, neighbors, nbr_addr, version, routes,
                     )?
                 }
             },
             PolicyResultMsg::Redistribute {
+                version,
                 afi_safi,
                 prefix,
                 result,
             } => match afi_safi {
                 AfiSafi::Ipv4Unicast => {
                     events::process_redistribute_policy_import::<Ipv4Unicast>(
-                        instance, prefix, result,
+                        instance, prefix, version, result,
                     )?
                 }
                 AfiSafi::Ipv6Unicast => {
                     events::process_redistribute_policy_import::<Ipv6Unicast>(
-                        instance, prefix, result,
+                        instance, prefix, version, result,
                     )?
                 }
             },

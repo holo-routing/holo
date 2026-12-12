@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 //
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Instant;
 
@@ -446,49 +446,86 @@ fn process_nbr_reach_prefixes<A>(
         PeerType::External => RouteType::External,
     };
 
+    let received_origin = attrs.base.origin_as(local_asn);
     if nbr.config.as_path_options.replace_peer_as {
         // Replace occurrences of the peer's AS in the AS_PATH with the local
         // autonomous system number.
+        attrs.base.reconstruct_as_path();
         attrs.base.as_path.replace(nbr.config.peer_as, local_asn);
     }
 
-    // Update pre-policy Adj-RIB-In routes.
+    import_prefixes::<A>(
+        nbr,
+        rib,
+        nlri_prefixes,
+        attrs,
+        received_origin,
+        origin,
+        route_type,
+        shared,
+        policy_apply_tasks,
+    );
+}
+
+fn import_prefixes<A: AddressFamily>(
+    nbr: &Neighbor,
+    rib: &mut Rib,
+    prefixes: Vec<A::IpNetwork>,
+    attrs: Attrs,
+    received_origin: Option<u32>,
+    origin: RouteOrigin,
+    route_type: RouteType,
+    shared: &InstanceShared,
+    policy_apply_tasks: &PolicyApplyTasks,
+) {
     let table = A::table(&mut rib.tables);
     let route_attrs = rib.attr_sets.get_route_attr_sets(&attrs);
     let counters = table.prefix_counters.entry(nbr.index).or_default();
     let now = Instant::now();
-    for prefix in &nlri_prefixes {
-        let dest = table.prefixes.entry(*prefix).or_default();
-        let adj_rib = dest.adj_rib.entry(nbr.index).or_default();
-        let route = Route::new(route_attrs.clone(), now);
-        adj_rib.update_in_pre(origin, route_type, route, counters);
+    let version = policy_apply_tasks.next_version();
+    let mut groups = BTreeMap::<_, Vec<IpNetwork>>::new();
+    for prefix in prefixes {
+        let validation = shared
+            .vrps
+            .as_ref()
+            .map(|vrps| vrps.validate(prefix.into(), received_origin));
+        let dest = table.prefixes.entry(prefix).or_default();
+        let adj = dest.adj_rib.entry(nbr.index).or_default();
+        let mut route = Route::new(route_attrs.clone(), now);
+        route.policy_version = version;
+        route.received_origin = received_origin;
+        route.validation = validation;
+        adj.update_in_pre(origin, route_type, route, counters);
+        groups.entry(validation).or_default().push(prefix.into());
     }
-
-    // Get policy configuration for the address family.
-    let apply_policy_cfg = &nbr
+    let cfg = nbr
         .config
         .afi_safi
         .get(&A::AFI_SAFI)
-        .map(|afi_safi| &afi_safi.apply_policy)
+        .map(|af| &af.apply_policy)
         .unwrap_or(&nbr.config.apply_policy);
-
-    // Enqueue import policy application.
-    let rpinfo = RoutePolicyInfo::new(origin, route_type, None, None, attrs);
-    let msg = PolicyApplyMsg::Neighbor {
-        policy_type: PolicyType::Import,
-        nbr_addr: nbr.remote_addr,
-        afi_safi: A::AFI_SAFI,
-        route: rpinfo,
-        prefixes: nlri_prefixes.into_iter().map(Into::into).collect(),
-        policies: apply_policy_cfg
-            .import_policy
-            .iter()
-            .map(|policy| shared.policies.get(policy).unwrap().clone())
-            .collect(),
-        match_sets: shared.policy_match_sets.clone(),
-        default_policy: apply_policy_cfg.default_import_policy,
-    };
-    policy_apply_tasks.enqueue(msg);
+    let (policies, default_policy) = crate::policy::resolve_policies(
+        cfg,
+        PolicyType::Import,
+        &shared.policies,
+    );
+    let info = RoutePolicyInfo::new(origin, route_type, None, None, attrs);
+    for (validation, prefixes) in groups {
+        let mut route = info.clone();
+        route.validation = validation;
+        policy_apply_tasks.enqueue(PolicyApplyMsg::Neighbor {
+            version,
+            export_validation: None,
+            policy_type: PolicyType::Import,
+            nbr_addr: nbr.remote_addr,
+            afi_safi: A::AFI_SAFI,
+            route,
+            prefixes,
+            policies: policies.clone(),
+            match_sets: shared.policy_match_sets.clone(),
+            default_policy,
+        });
+    }
 }
 
 fn process_nbr_unreach_prefixes<A>(
@@ -598,12 +635,18 @@ pub(crate) fn process_nbr_timer(
     Ok(())
 }
 
+fn current_job(version: u64, latest: Option<u64>) -> bool {
+    // Older recorded conformance inputs predate policy job identifiers.
+    (cfg!(feature = "testing") && version == 0) || latest == Some(version)
+}
+
 // ===== neighbor policy import result =====
 
 pub(crate) fn process_nbr_policy_import<A>(
     instance: &mut InstanceUpView<'_>,
     neighbors: &mut Neighbors,
     nbr_addr: IpAddr,
+    version: u64,
     routes: Vec<(PolicyResult<RoutePolicyInfo>, Vec<IpNetwork>)>,
 ) -> Result<(), Error>
 where
@@ -643,6 +686,10 @@ where
                 continue;
             };
 
+            if !current_job(version, adj_rib.in_pre().map(|r| r.policy_version))
+            {
+                continue;
+            }
             // Update post-policy Adj-RIB-In routes.
             let nht = &mut table.nht;
             match &route_attrs {
@@ -689,6 +736,7 @@ pub(crate) fn process_nbr_policy_export<A>(
     instance: &mut InstanceUpView<'_>,
     neighbors: &mut Neighbors,
     nbr_addr: IpAddr,
+    version: u64,
     routes: Vec<(PolicyResult<RoutePolicyInfo>, Vec<IpNetwork>)>,
 ) -> Result<(), Error>
 where
@@ -731,6 +779,12 @@ where
                         continue;
                     };
 
+                    if !current_job(
+                        version,
+                        adj_rib.out_pre().map(|r| r.policy_version),
+                    ) {
+                        continue;
+                    }
                     // Check if the Adj-RIB-Out was updated.
                     let route = Route::new(route_attrs.clone(), now);
                     let update = adj_rib
@@ -769,6 +823,12 @@ where
                     };
 
                     // Update post-policy Adj-RIB-Out routes.
+                    if !current_job(
+                        version,
+                        adj_rib.out_pre().map(|r| r.policy_version),
+                    ) {
+                        continue;
+                    }
                     if adj_rib.remove_out_post(counters).is_some() {
                         // Update neighbor's Tx queue.
                         let update_queue =
@@ -794,6 +854,7 @@ where
 pub(crate) fn process_redistribute_policy_import<A>(
     instance: &mut InstanceUpView<'_>,
     prefix: IpNetwork,
+    version: u64,
     result: PolicyResult<RoutePolicyInfo>,
 ) -> Result<(), Error>
 where
@@ -802,6 +863,11 @@ where
     let rib = &mut instance.state.rib;
     let table = A::table(&mut rib.tables);
     let prefix = A::IpNetwork::get(prefix).unwrap();
+
+    let latest = table.redistribution_inputs.get(&prefix).map(|r| r.0);
+    if !current_job(version, latest) {
+        return Ok(());
+    }
 
     match result {
         PolicyResult::Accept(rpinfo) => {
@@ -831,6 +897,104 @@ where
     instance.state.schedule_decision_process(instance.tx);
 
     Ok(())
+}
+
+/// Reapply policy locally, including paths previously rejected by ROV.
+pub(crate) fn revalidate(
+    instance: &mut crate::instance::Instance,
+    changed: Option<&[IpNetwork]>,
+) {
+    let Some((mut view, neighbors)) = instance.as_up() else {
+        return;
+    };
+    revalidate_af::<Ipv4Unicast>(&mut view, neighbors, changed);
+    revalidate_af::<Ipv6Unicast>(&mut view, neighbors, changed);
+    view.state.schedule_decision_process(view.tx);
+}
+
+fn revalidate_af<A: AddressFamily>(
+    instance: &mut InstanceUpView<'_>,
+    neighbors: &Neighbors,
+    changed: Option<&[IpNetwork]>,
+) {
+    let table = A::table(&mut instance.state.rib.tables);
+    let affected: BTreeSet<_> = match changed {
+        Some(changed) => changed
+            .iter()
+            .copied()
+            .filter_map(A::IpNetwork::get)
+            .flat_map(|cover| table.prefixes.children(&cover).map(|(p, _)| p))
+            .collect(),
+        None => table.prefixes.keys().collect(),
+    };
+    let mut groups = BTreeMap::new();
+    let redistributed: BTreeMap<_, _> = match changed {
+        Some(changed) => changed
+            .iter()
+            .copied()
+            .filter_map(A::IpNetwork::get)
+            .flat_map(|cover| table.redistribution_inputs.children(&cover))
+            .map(|(p, (_, input))| (p, input.clone()))
+            .collect(),
+        None => table
+            .redistribution_inputs
+            .iter()
+            .map(|(p, (_, input))| (p, input.clone()))
+            .collect(),
+    };
+    for prefix in affected {
+        let dest = table.prefixes.get(&prefix).unwrap();
+        for adj in dest.adj_rib.values().filter_map(|adj| adj.adj_in()) {
+            if changed.is_some()
+                && adj.pre.validation
+                    == instance.shared.vrps.as_ref().map(|table| {
+                        table.validate(prefix.into(), adj.pre.received_origin)
+                    })
+            {
+                continue;
+            }
+            let key = (
+                adj.origin,
+                adj.route_type,
+                adj.pre.attrs.key(),
+                adj.pre.received_origin,
+            );
+            let (_, prefixes) = groups
+                .entry(key)
+                .or_insert_with(|| (adj.pre.attrs.clone(), Vec::new()));
+            prefixes.push(prefix);
+        }
+        if dest.local.is_some() {
+            table.reexport.insert(prefix);
+            table.queued_prefixes.insert(prefix);
+        }
+    }
+
+    for ((origin, route_type, _, received_origin), (attrs, prefixes)) in groups
+    {
+        let RouteOrigin::Neighbor { remote_addr, .. } = origin else {
+            continue;
+        };
+        let Some(nbr) = neighbors.get(&remote_addr) else {
+            continue;
+        };
+        for batch in prefixes.chunks(POLICY_APPLY_BATCH_SIZE_MAX) {
+            import_prefixes::<A>(
+                nbr,
+                &mut instance.state.rib,
+                batch.to_vec(),
+                attrs.get(),
+                received_origin,
+                origin,
+                route_type,
+                instance.shared,
+                &instance.state.policy_apply_tasks,
+            );
+        }
+    }
+    for (prefix, input) in redistributed {
+        crate::ibus::rx::redistribute::<A>(instance, prefix, input);
+    }
 }
 
 // ===== BGP decision process =====
@@ -877,6 +1041,7 @@ where
     // Process each queued destination in the RIB.
     let table = A::table(&mut instance.state.rib.tables);
     let queued_prefixes = std::mem::take(&mut table.queued_prefixes);
+    let reexport = std::mem::take(&mut table.reexport);
     let updated_nexthops = std::mem::take(&mut table.updated_nexthops);
     let mut reach = vec![];
     let mut unreach = vec![];
@@ -930,7 +1095,7 @@ where
         }
 
         // Skip route dissemination if the Loc-RIB entry hasn't changed.
-        if !changed {
+        if !changed && !reexport.contains(&prefix) {
             continue;
         }
 
@@ -980,6 +1145,7 @@ where
                     nbr_reach,
                     &mut instance.state.rib.attr_sets,
                     instance.state.router_id,
+                    instance.config.asn,
                     instance.shared,
                     &instance.state.policy_apply_tasks,
                 );
@@ -1038,6 +1204,7 @@ pub(crate) fn advertise_routes<A>(
     routes: Vec<(A::IpNetwork, &BestRoute)>,
     attr_sets: &mut AttrSetsCxt,
     router_id: Ipv4Addr,
+    local_as: u32,
     shared: &InstanceShared,
     policy_apply_tasks: &PolicyApplyTasks,
 ) where
@@ -1054,6 +1221,7 @@ pub(crate) fn advertise_routes<A>(
     // Update pre-policy Adj-RIB-Out routes, grouping prefixes whose routes
     // share the same origin, type and interned attribute set so a single
     // route policy info is carried per distinct set.
+    let version = policy_apply_tasks.next_version();
     let mut updated_attrs = HashMap::new();
     let mut groups: BTreeMap<_, (RoutePolicyInfo, Vec<IpNetwork>)> =
         BTreeMap::new();
@@ -1075,6 +1243,9 @@ pub(crate) fn advertise_routes<A>(
         let adj_rib = dest.adj_rib.entry(nbr.index).or_default();
         adj_rib.update_out_pre(Route {
             attrs: route_attrs.clone(),
+            policy_version: version,
+            received_origin: None,
+            validation: None,
             last_modified: route.last_modified,
         });
 
@@ -1093,26 +1264,32 @@ pub(crate) fn advertise_routes<A>(
         prefixes.push(prefix.into());
     }
 
+    let (policies, default_policy) = crate::policy::resolve_policies(
+        apply_policy_cfg,
+        PolicyType::Export,
+        &shared.policies,
+    );
     // Enqueue export policy application, one message per group. Large groups
     // are split into fixed-size batches so their processing is spread across
     // all policy tasks.
     for (route, prefixes) in groups.into_values() {
         for prefixes in prefixes.chunks(POLICY_APPLY_BATCH_SIZE_MAX) {
             let msg = PolicyApplyMsg::Neighbor {
+                version,
+                export_validation: shared.vrps.clone().map(|t| (local_as, t)),
                 policy_type: PolicyType::Export,
                 nbr_addr: nbr.remote_addr,
                 afi_safi: A::AFI_SAFI,
                 prefixes: prefixes.to_vec(),
                 route: route.clone(),
-                policies: apply_policy_cfg
-                    .export_policy
-                    .iter()
-                    .map(|policy| shared.policies.get(policy).unwrap().clone())
-                    .collect(),
+                policies: policies.clone(),
                 match_sets: shared.policy_match_sets.clone(),
-                default_policy: apply_policy_cfg.default_export_policy,
+                default_policy,
             };
             policy_apply_tasks.enqueue(msg);
         }
     }
 }
+
+#[cfg(all(test, feature = "testing"))]
+mod rpki_tests;

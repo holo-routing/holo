@@ -767,6 +767,109 @@ impl AsPath {
     }
 }
 
+impl BaseAttrs {
+    /// RFC 6811 origin of the effective path, including the RFC 6793 suffix
+    /// received across a two-octet-AS speaker.
+    pub(crate) fn origin_as(&self, local_as: u32) -> Option<u32> {
+        let path = self.as4_suffix().unwrap_or(&self.as_path);
+        match path.segments.back() {
+            None => Some(local_as),
+            Some(s) => match s.seg_type {
+                AsPathSegmentType::Sequence => s.members.back().copied(),
+                AsPathSegmentType::ConfedSequence
+                | AsPathSegmentType::ConfedSet => Some(local_as),
+                AsPathSegmentType::Set => None,
+            },
+        }
+    }
+
+    fn as4_suffix(&self) -> Option<&AsPath> {
+        self.as4_path.as_ref().filter(|suffix| {
+            !suffix.segments.is_empty()
+                && suffix.segments.iter().all(|s| {
+                    matches!(
+                        s.seg_type,
+                        AsPathSegmentType::Sequence | AsPathSegmentType::Set
+                    )
+                })
+                && suffix.path_length() <= self.as_path.path_length()
+                && !(self.as4_aggregator.is_some()
+                    && self
+                        .aggregator
+                        .as_ref()
+                        .is_some_and(|a| a.asn != u32::from(AS_TRANS)))
+        })
+    }
+
+    /// Build the path that export policy and a four-octet peer will see.
+    /// The pre-policy incoming attributes remain available for inspection.
+    pub(crate) fn reconstruct_as_path(&mut self) {
+        if let Some(suffix) = self.as4_suffix() {
+            let mut keep =
+                (self.as_path.path_length() - suffix.path_length()) as usize;
+            let mut segments = VecDeque::new();
+            for segment in &self.as_path.segments {
+                let count = match segment.seg_type {
+                    AsPathSegmentType::Sequence => segment.members.len(),
+                    AsPathSegmentType::Set => 1,
+                    AsPathSegmentType::ConfedSet
+                    | AsPathSegmentType::ConfedSequence => 0,
+                };
+                if count > keep {
+                    if keep != 0 {
+                        let mut leading = segment.clone();
+                        leading.members.truncate(keep);
+                        segments.push_back(leading);
+                    }
+                    break;
+                }
+                segments.push_back(segment.clone());
+                keep -= count;
+            }
+            segments.extend(suffix.segments.iter().cloned());
+            self.as_path.segments = segments;
+        }
+        self.as4_path = None;
+        if let Some(aggregator) = self.as4_aggregator.take()
+            && self
+                .aggregator
+                .as_ref()
+                .is_some_and(|a| a.asn == u32::from(AS_TRANS))
+        {
+            self.aggregator = Some(aggregator);
+        }
+    }
+
+    /// Preserve the validated four-octet origin when encoding for an old peer.
+    pub(crate) fn prepare_two_octet_path(&mut self) {
+        if self.as_path.iter().any(|asn| asn > u32::from(u16::MAX)) {
+            let mut suffix = self.as_path.clone();
+            suffix.segments.retain(|s| {
+                matches!(
+                    s.seg_type,
+                    AsPathSegmentType::Sequence | AsPathSegmentType::Set
+                )
+            });
+            if !suffix.segments.is_empty() {
+                self.as4_path = Some(suffix);
+            }
+            for segment in &mut self.as_path.segments {
+                for asn in &mut segment.members {
+                    if *asn > u32::from(u16::MAX) {
+                        *asn = u32::from(AS_TRANS);
+                    }
+                }
+            }
+        }
+        if let Some(aggregator) = self.aggregator.as_mut()
+            && aggregator.asn > u32::from(u16::MAX)
+        {
+            self.as4_aggregator = Some(aggregator.clone());
+            aggregator.asn = u32::from(AS_TRANS);
+        }
+    }
+}
+
 // ===== impl AsPathSegment =====
 
 impl AsPathSegment {
@@ -1514,4 +1617,34 @@ fn decode_asn(buf: &mut Bytes, four_byte_asns: bool) -> Result<u32, AttrError> {
         buf.try_get_u16()? as u32
     };
     Ok(asn)
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::*;
+    #[test]
+    fn four_octet_origin_survives_old_and_new_peer_export() {
+        let local = 64512;
+        let origin = 4200000042;
+        let mut attrs = BaseAttrs::default();
+        assert_eq!(attrs.origin_as(local), Some(local));
+        attrs.as_path.prepend(origin);
+        attrs.as_path.prepend(64513);
+        let full = attrs.as_path.clone();
+        attrs.prepare_two_octet_path();
+        assert_eq!(
+            attrs.as_path.segments.back().unwrap().members.back(),
+            Some(&(u32::from(AS_TRANS)))
+        );
+        assert_eq!(attrs.origin_as(local), Some(origin));
+        attrs.as_path.prepend(64514);
+        attrs.reconstruct_as_path();
+        let mut expected = full;
+        expected.prepend(64514);
+        assert!(attrs.as_path.iter().eq(expected.iter()));
+        assert!(attrs.as4_path.is_none());
+        attrs.as_path.segments.back_mut().unwrap().seg_type =
+            AsPathSegmentType::Set;
+        assert_eq!(attrs.origin_as(local), None);
+    }
 }

@@ -11,13 +11,22 @@ derive-new.workspace = true
 futures.workspace = true
 ipnetwork.workspace = true
 phf.workspace = true
-tokio.workspace = true
+rpki = { version = "0.20.1", default-features = false, features = ["rtr", "crypto"] }
+tokio = { workspace = true, features = ["net"] }
+tokio-rustls = { version = "0.26.6", features = ["logging", "aws_lc_rs"], default-features = false }
+tokio-util = "0.7"
 tracing.workspace = true
 yang5.workspace = true
 
 holo-northbound = { path = "../holo-northbound", features = ["policy"] }
 holo-utils = { path = "../holo-utils" }
 holo-yang = { path = "../holo-yang" }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+tempfile = "3"
+yang5 = { workspace = true, features = ["bundled"] }
+tokio = { workspace = true, features = ["test-util"] }
 
 [build-dependencies]
 yang5 = { workspace = true, features = ["bundled"] }

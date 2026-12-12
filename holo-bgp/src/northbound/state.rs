@@ -638,6 +638,7 @@ impl<'a> YangList<'a, Instance> for bgp::rib::afi_safis::afi_safi::ipv4_unicast:
     fn new(_instance: &'a Instance, (prefix, route): &Self::ListEntry) -> Self {
         Self {
             prefix: *prefix,
+            origin_validation_state: route.validation.map(|state| state.as_str().into()),
             path_id: 0,
             attr_index: Some(route.attrs.base.index.get()),
             community_index: route.attrs.comm.as_ref().map(|c| c.index.get()),
@@ -912,6 +913,7 @@ impl<'a> YangList<'a, Instance> for bgp::rib::afi_safis::afi_safi::ipv6_unicast:
     fn new(_instance: &'a Instance, (prefix, route): &Self::ListEntry) -> Self {
         Self {
             prefix: *prefix,
+            origin_validation_state: route.validation.map(|state| state.as_str().into()),
             path_id: 0,
             attr_index: Some(route.attrs.base.index.get()),
             community_index: route.attrs.comm.as_ref().map(|c| c.index.get()),

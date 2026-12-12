@@ -81,6 +81,24 @@ module holo-bgp {
       "RFC 7313: Enhanced Route Refresh Capability for BGP-4";
   }
 
+  augment "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/"
+        + "bgp:bgp/bgp:rib/bgp:afi-safis/bgp:afi-safi/bgp:ipv4-unicast/"
+        + "bgp:neighbors/bgp:neighbor/bgp:adj-rib-in-pre/bgp:routes/bgp:route" {
+    leaf origin-validation-state {
+      type enumeration { enum valid; enum invalid; enum not-found; }
+      description "Local route origin validation result when cache data is available.";
+    }
+  }
+
+  augment "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/"
+        + "bgp:bgp/bgp:rib/bgp:afi-safis/bgp:afi-safi/bgp:ipv6-unicast/"
+        + "bgp:neighbors/bgp:neighbor/bgp:adj-rib-in-pre/bgp:routes/bgp:route" {
+    leaf origin-validation-state {
+      type enumeration { enum valid; enum invalid; enum not-found; }
+      description "Local route origin validation result when cache data is available.";
+    }
+  }
+
   /*
    * Augmentations.
    */

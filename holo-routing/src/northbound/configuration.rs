@@ -896,7 +896,7 @@ impl Provider for Master {
         ]
     }
 
-    fn prepare(&mut self, change: &ConfigChange, resource: &mut Option<Resource>, event_queue: &mut BTreeSet<Event>) -> Result<(), PrepareError> {
+    fn prepare(&mut self, change: &ConfigChange, _dnode: &yang5::data::DataNodeRef<'_>, resource: &mut Option<Resource>, event_queue: &mut BTreeSet<Event>) -> Result<(), PrepareError> {
         prepare_master(self, change, resource, event_queue)
     }
 

@@ -5,6 +5,7 @@
 //
 
 pub mod northbound;
+mod rtr;
 
 use std::collections::BTreeMap;
 
@@ -25,6 +26,9 @@ use tracing::debug_span;
 
 #[derive(Debug, new)]
 pub struct Master {
+    events: Sender<EventMsg>,
+    #[new(default)]
+    caches: rtr::Caches,
     // Northbound Tx channel.
     pub nb_tx: NbProviderSender,
     // Internal bus Tx channels.
@@ -39,6 +43,7 @@ pub struct Master {
 
 #[derive(Debug)]
 pub enum EventMsg {
+    Rtr(std::net::SocketAddr, u64, rtr::Update),
     Northbound(Option<holo_northbound::api::daemon::Request>),
     Ibus { client: IbusClient, msg: IbusMsg },
     IbusDisconnect { id: IbusClientId },
@@ -47,10 +52,15 @@ pub enum EventMsg {
 // ===== impl Master =====
 
 impl Master {
-    fn run(&mut self, nb_rx: NbDaemonReceiver, ibus_conn_rx: IbusConnReceiver) {
+    fn run(
+        &mut self,
+        nb_rx: NbDaemonReceiver,
+        ibus_conn_rx: IbusConnReceiver,
+        mut agg_rx: mpsc::Receiver<EventMsg>,
+    ) {
         // Spawn event aggregator task.
-        let (agg_tx, mut agg_rx) = mpsc::channel(4);
-        let _event_aggregator = event_aggregator(nb_rx, ibus_conn_rx, agg_tx);
+        let _event_aggregator =
+            event_aggregator(nb_rx, ibus_conn_rx, self.events.clone());
 
         let mut pending_changes = vec![];
         loop {
@@ -60,6 +70,7 @@ impl Master {
                 return;
             };
 
+            let was_available = self.caches.active.is_some();
             // Process event message.
             match msg {
                 EventMsg::Northbound(Some(msg)) => {
@@ -69,8 +80,30 @@ impl Master {
                     // Exit when northbound channel closes.
                     return;
                 }
+                EventMsg::Rtr(addr, generation, update) => {
+                    self.caches.update(
+                        addr,
+                        generation,
+                        update,
+                        &self.events,
+                        &self.ibus_tx,
+                    );
+                }
                 EventMsg::Ibus { .. } => {}
                 EventMsg::IbusDisconnect { .. } => {}
+            }
+            let available = self.caches.active.is_some();
+            if available != was_available && !self.caches.config.is_empty() {
+                use northbound::yang_gen::cache_availability_change::{
+                    self, CacheAvailabilityChange,
+                };
+                holo_northbound::notification::send(
+                    &self.nb_tx,
+                    cache_availability_change::PATH,
+                    CacheAvailabilityChange {
+                        available: Some(available),
+                    },
+                );
             }
         }
     }
@@ -126,12 +159,13 @@ pub fn start(
     let ibus_tx = IbusChannelsTx::with_client(ibus_tx, ibus_notif_tx);
 
     tokio::task::spawn_blocking(|| {
-        let mut master = Master::new(nb_provider_tx, ibus_tx);
+        let (events, rx) = mpsc::channel(16);
+        let mut master = Master::new(events, nb_provider_tx, ibus_tx);
 
         // Run task main loop.
         let span = debug_span!("policy");
         let _span_guard = span.enter();
-        master.run(nb_daemon_rx, ibus_conn_rx);
+        master.run(nb_daemon_rx, ibus_conn_rx, rx);
     });
 
     nb_daemon_tx

@@ -131,11 +131,14 @@ pub trait Provider: 'static + Sized {
     // when the allocation fails. Configuration errors are rejected earlier, by
     // the validation functions.
     //
+    // The data node gives access to sibling settings needed to prepare a
+    // resource, for example a certificate and its matching key.
     // The change is passed by reference since it's consumed later, during the
     // Abort or Apply phase.
     fn prepare(
         &mut self,
         _change: &Self::Change,
+        _dnode: &DataNodeRef<'_>,
         _resource: &mut Option<Self::Resource>,
         _event_queue: &mut BTreeSet<Self::Event>,
     ) -> Result<(), PrepareError> {
@@ -295,10 +298,10 @@ where
         };
 
         // Convert the data node into a typed configuration change.
-        let change = dnode_config
+        let (change, dnode) = dnode_config
             .find_path(&data_path)
             .map_err(ParseError::NodeNotFound)
-            .and_then(|dnode| parse(key.operation, &dnode))
+            .and_then(|dnode| Ok((parse(key.operation, &dnode)?, dnode)))
             .map_err(|error| Error::Parse {
                 path: data_path.clone(),
                 error,
@@ -313,7 +316,12 @@ where
             resource: None,
         };
         let result = provider
-            .prepare(&entry.change, &mut entry.resource, &mut event_queue)
+            .prepare(
+                &entry.change,
+                &dnode,
+                &mut entry.resource,
+                &mut event_queue,
+            )
             .map_err(|error| Error::Prepare {
                 path: entry.data_path.clone(),
                 error,

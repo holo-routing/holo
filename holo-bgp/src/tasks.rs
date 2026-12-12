@@ -135,12 +135,16 @@ pub mod messages {
         #[derive(Debug, Deserialize, Serialize)]
         pub enum PolicyResultMsg {
             Neighbor {
+                #[serde(default)]
+                version: u64,
                 policy_type: PolicyType,
                 nbr_addr: IpAddr,
                 afi_safi: AfiSafi,
                 routes: Vec<(PolicyResult<RoutePolicyInfo>, Vec<IpNetwork>)>,
             },
             Redistribute {
+                #[serde(default)]
+                version: u64,
                 afi_safi: AfiSafi,
                 prefix: IpNetwork,
                 result: PolicyResult<RoutePolicyInfo>,
@@ -226,6 +230,11 @@ pub mod messages {
         #[derive(Debug, Serialize)]
         pub enum PolicyApplyMsg {
             Neighbor {
+                #[serde(skip)]
+                version: u64,
+                #[serde(skip)]
+                export_validation:
+                    Option<(u32, Arc<holo_utils::rpki::VrpTable>)>,
                 policy_type: PolicyType,
                 nbr_addr: IpAddr,
                 afi_safi: AfiSafi,
@@ -239,6 +248,8 @@ pub mod messages {
                 default_policy: DefaultPolicyType,
             },
             Redistribute {
+                #[serde(skip)]
+                version: u64,
                 afi_safi: AfiSafi,
                 prefix: IpNetwork,
                 route: RoutePolicyInfo,
@@ -249,6 +260,64 @@ pub mod messages {
                 #[serde(skip)]
                 default_policy: DefaultPolicyType,
             },
+        }
+    }
+}
+
+impl messages::output::PolicyApplyMsg {
+    pub(crate) fn apply(
+        self,
+        policy_resultp: &UnboundedSender<messages::input::PolicyResultMsg>,
+    ) {
+        match self {
+            messages::output::PolicyApplyMsg::Neighbor {
+                version,
+                export_validation,
+                policy_type,
+                nbr_addr,
+                afi_safi,
+                prefixes,
+                route,
+                policies,
+                match_sets,
+                default_policy,
+            } => {
+                policy::neighbor_apply(
+                    version,
+                    export_validation
+                        .as_ref()
+                        .map(|(asn, t)| (*asn, t.as_ref())),
+                    policy_type,
+                    nbr_addr,
+                    afi_safi,
+                    prefixes,
+                    route,
+                    &policies,
+                    &match_sets,
+                    default_policy,
+                    policy_resultp,
+                );
+            }
+            messages::output::PolicyApplyMsg::Redistribute {
+                version,
+                afi_safi,
+                prefix,
+                route,
+                policies,
+                match_sets,
+                default_policy,
+            } => {
+                policy::redistribute_apply(
+                    version,
+                    afi_safi,
+                    prefix,
+                    route,
+                    &policies,
+                    &match_sets,
+                    default_policy,
+                    policy_resultp,
+                );
+            }
         }
     }
 }
@@ -626,48 +695,7 @@ pub(crate) fn policy_apply(
         let policy_resultp = policy_resultp.clone();
         Task::spawn_blocking(move || {
             while let Ok(msg) = policy_applyc.recv() {
-                match msg {
-                    messages::output::PolicyApplyMsg::Neighbor {
-                        policy_type,
-                        nbr_addr,
-                        afi_safi,
-                        prefixes,
-                        route,
-                        policies,
-                        match_sets,
-                        default_policy,
-                    } => {
-                        policy::neighbor_apply(
-                            policy_type,
-                            nbr_addr,
-                            afi_safi,
-                            prefixes,
-                            route,
-                            &policies,
-                            &match_sets,
-                            default_policy,
-                            &policy_resultp,
-                        );
-                    }
-                    messages::output::PolicyApplyMsg::Redistribute {
-                        afi_safi,
-                        prefix,
-                        route,
-                        policies,
-                        match_sets,
-                        default_policy,
-                    } => {
-                        policy::redistribute_apply(
-                            afi_safi,
-                            prefix,
-                            route,
-                            &policies,
-                            &match_sets,
-                            default_policy,
-                            &policy_resultp,
-                        );
-                    }
-                }
+                msg.apply(&policy_resultp);
             }
         })
     }

@@ -615,6 +615,29 @@ impl From<northbound::Error> for Status {
             northbound::Error::RollbackLogDisabled => {
                 Status::failed_precondition(error.to_string())
             }
+            northbound::Error::Execute(ref err) => {
+                use holo_northbound::error::Error as ProviderError;
+                use holo_northbound::rpc::RpcErrorTag;
+                let code = match err {
+                    ProviderError::RpcCallback(rpc)
+                    | ProviderError::RpcRelay(rpc) => match rpc.tag {
+                        RpcErrorTag::DataMissing => tonic::Code::NotFound,
+                        RpcErrorTag::InvalidValue => {
+                            tonic::Code::InvalidArgument
+                        }
+                        RpcErrorTag::OperationNotSupported => {
+                            tonic::Code::Unimplemented
+                        }
+                        RpcErrorTag::OperationFailed => {
+                            tonic::Code::FailedPrecondition
+                        }
+                    },
+                    ProviderError::RelayUnreachable => tonic::Code::Unavailable,
+                    ProviderError::RpcNotFound => tonic::Code::NotFound,
+                    _ => tonic::Code::Internal,
+                };
+                Status::new(code, error.to_string())
+            }
             northbound::Error::Get(..) => {
                 Status::invalid_argument(error.to_string())
             }

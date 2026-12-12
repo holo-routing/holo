@@ -8,14 +8,16 @@ use std::collections::{BTreeSet, btree_map};
 use std::sync::Arc;
 
 use holo_northbound::configuration::{ConfigOp, Provider, YangConfigOps};
-use holo_northbound::error::ApplyError;
+use holo_northbound::error::{ApplyError, PrepareError};
 use holo_utils::bgp::{Comm, ExtComm, Extv6Comm, LargeComm};
 use holo_utils::ip::AddressFamily;
 use holo_utils::policy::{
     BgpEqOperator, BgpPolicyAction, BgpPolicyActionType, BgpPolicyCondition, BgpPolicyConditionType, BgpSetCommMethod, BgpSetCommOptions, IpPrefixRange, MatchSetRestrictedType, MatchSetType, MetricModification, NeighborSet, Policy,
     PolicyAction, PolicyActionType, PolicyCondition, PolicyConditionType, PolicyStmt, PrefixSet, TagSet,
 };
+use holo_utils::yang::DataNodeRefExt;
 use holo_yang::TryFromYang;
+use yang5::data::DataNodeRef;
 
 use crate::Master;
 use crate::northbound::yang_gen::config::{
@@ -25,12 +27,14 @@ use crate::northbound::yang_gen::config::{
     DefinedSetsNeighborSetEntryChange, DefinedSetsPrefixSetChange, DefinedSetsPrefixSetEntryChange, DefinedSetsTagSetChange, DefinedSetsTagSetEntryChange, PolicyDefinitionChange, PolicyDefinitionEntryChange,
     PolicyDefinitionStatementChange, PolicyDefinitionStatementEntryChange,
 };
+use crate::rtr::tls::{TlsClient, TlsFiles};
 
 #[derive(Debug)]
-pub enum Resource {}
+pub struct Resource(Arc<TlsClient>);
 
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Event {
+    RtrConfig,
     MatchSetsUpdate,
     PolicyChange(String),
     PolicyDelete(String),
@@ -38,8 +42,31 @@ pub enum Event {
 
 // ===== helper functions =====
 
-fn apply_master(master: &mut Master, change: ConfigChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
+fn apply_master(master: &mut Master, change: ConfigChange, resource: &mut Option<Resource>, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
     match change {
+        ConfigChange::RpkiCache(keys, change) => {
+            let addr = std::net::SocketAddr::new(keys.address, keys.port);
+            match change {
+                config::RpkiCacheChange::Create => {
+                    master.caches.config.entry(addr).or_default();
+                }
+                config::RpkiCacheChange::Delete => {
+                    master.caches.config.remove(&addr);
+                }
+                config::RpkiCacheChange::Entry(change) => {
+                    use config::RpkiCacheEntryChange::*;
+                    let cache = master.caches.config.get_mut(&addr).ok_or(ApplyError::EntryNotFound)?;
+                    match change {
+                        Preference(pref) => cache.preference = pref,
+                        Tls(ConfigOp::Delete) => cache.tls = None,
+                        Tls(ConfigOp::Create) | TlsServerName(_) | TlsCaFile(_) | TlsCertificateFile(_) | TlsPrivateKeyFile(_) => {
+                            cache.tls = Some(resource.take().ok_or(ApplyError::EntryNotFound)?.0);
+                        }
+                    }
+                }
+            }
+            event_queue.insert(Event::RtrConfig);
+        }
         ConfigChange::DefinedSetsPrefixSet(keys, change) => {
             apply_prefix_set(master, keys.mode, keys.name, change, event_queue)?;
         }
@@ -737,6 +764,10 @@ fn apply_statement(policy: &mut Policy, stmt_name: String, change: PolicyDefinit
                         };
                     }
                 }
+                PolicyDefinitionStatementEntryChange::ConditionsBgpConditionsOriginValidationState(state) => match state {
+                    Some(state) => stmt.condition_add(PolicyCondition::Bgp(BgpPolicyCondition::OriginValidation(state))),
+                    None => stmt.condition_remove(PolicyConditionType::Bgp(BgpPolicyConditionType::OriginValidation)),
+                },
                 PolicyDefinitionStatementEntryChange::ConditionsBgpConditionsOriginEq(origin) => match origin {
                     Some(origin) => stmt.condition_add(PolicyCondition::Bgp(BgpPolicyCondition::Origin(origin))),
                     None => stmt.condition_remove(PolicyConditionType::Bgp(BgpPolicyConditionType::Origin)),
@@ -1368,6 +1399,7 @@ fn apply_bgp_action_comm_member<T: Eq + Ord>(method: &mut BgpSetCommMethod<T>, o
 
 fn process_event(master: &mut Master, event: Event) {
     match event {
+        Event::RtrConfig => master.caches.configure(&master.events, &master.ibus_tx),
         Event::MatchSetsUpdate => {
             // Create a reference-counted copy of the policy match sets to
             // be shared among all protocol instances.
@@ -1403,8 +1435,26 @@ impl Provider for Master {
 
     const YANG_OPS_CONFIG: YangConfigOps<ConfigChange> = config::YANG_OPS_CONFIG;
 
-    fn apply(&mut self, change: ConfigChange, _resource: &mut Option<Resource>, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
-        apply_master(self, change, event_queue)
+    fn prepare(&mut self, change: &ConfigChange, dnode: &DataNodeRef<'_>, resource: &mut Option<Resource>, _events: &mut BTreeSet<Event>) -> Result<(), PrepareError> {
+        use config::RpkiCacheEntryChange::*;
+        if let ConfigChange::RpkiCache(_, config::RpkiCacheChange::Entry(Tls(ConfigOp::Create) | TlsServerName(_) | TlsCaFile(_) | TlsCertificateFile(_) | TlsPrivateKeyFile(_))) = change {
+            use crate::northbound::yang_gen::routing_policy::rpki::cache::tls;
+            let tls = dnode.ancestor(tls::PATH).ok_or("missing cache TLS configuration")?;
+            let field = |key| tls.get_string_relative(key).ok_or_else(|| format!("missing TLS setting {key}"));
+            let files = TlsFiles {
+                server_name: field("server-name")?,
+                ca_file: field("ca-file")?,
+                certificate_file: field("certificate-file")?,
+                private_key_file: field("private-key-file")?,
+            };
+            let client = files.load().map_err(|e| PrepareError::from(e.to_string()))?;
+            *resource = Some(Resource(client));
+        }
+        Ok(())
+    }
+
+    fn apply(&mut self, change: ConfigChange, resource: &mut Option<Resource>, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
+        apply_master(self, change, resource, event_queue)
     }
 
     fn process_event(&mut self, event: Event) {

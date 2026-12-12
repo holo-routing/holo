@@ -30,6 +30,7 @@ pub(crate) fn process_msg(
     match &msg {
         IbusMsg::KeychainUpd(..)
         | IbusMsg::KeychainDel(..)
+        | IbusMsg::RpkiUpdate { .. }
         | IbusMsg::PolicyMatchSetsUpd(..)
         | IbusMsg::PolicyUpd(..)
         | IbusMsg::PolicyDel(..) => {
@@ -98,6 +99,7 @@ pub(crate) fn process_msg(
         IbusMsg::NexthopUntrack { addr } => {
             master.rib.nht_del(client.id, addr);
         }
+        IbusMsg::RpkiUpdate { table, .. } => master.shared.vrps = table,
         IbusMsg::PolicyMatchSetsUpd(match_sets) => {
             // Update the local copy of the policy match sets.
             master.shared.policy_match_sets = match_sets;

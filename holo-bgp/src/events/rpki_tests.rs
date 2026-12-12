@@ -152,3 +152,7 @@ async fn revalidate_received_paths_and_discard_superseded_work() {
         fsm::State::Established
     );
 }
+
+#[cfg(target_os = "linux")]
+#[path = "../../benches/rpki/full_table.rs"]
+mod full_table;

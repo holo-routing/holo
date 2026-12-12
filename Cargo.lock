@@ -1220,6 +1220,7 @@ dependencies = [
  "holo-bgp",
  "holo-northbound",
  "holo-platform",
+ "holo-policy",
  "holo-protocol",
  "holo-utils",
  "holo-yang",

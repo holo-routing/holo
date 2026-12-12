@@ -5,6 +5,7 @@
 //
 
 pub mod northbound;
+pub mod rtr;
 
 use std::collections::BTreeMap;
 

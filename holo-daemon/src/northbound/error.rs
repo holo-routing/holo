@@ -24,6 +24,7 @@ pub enum Error {
     TransactionIdNotFound(u32),
     RollbackLogDisabled,
     Get(northbound::error::Error),
+    Execute(northbound::error::Error),
 }
 
 // ===== impl Error =====
@@ -43,6 +44,11 @@ impl std::fmt::Display for Error {
             Error::TransactionValidation(err) => {
                 write!(f, "Validation error: {err}")
             }
+            Error::TransactionPreparation(
+                northbound::error::Error::Prepare { path, error },
+            ) => {
+                write!(f, "Resource allocation error at {path}: {error}")
+            }
             Error::TransactionPreparation(err) => {
                 write!(f, "Resource allocation error: {err}")
             }
@@ -52,6 +58,11 @@ impl std::fmt::Display for Error {
             Error::RollbackLogDisabled => {
                 write!(f, "Rollback log is disabled")
             }
+            Error::Execute(
+                northbound::error::Error::RpcCallback(err)
+                | northbound::error::Error::RpcRelay(err),
+            ) => write!(f, "RPC failed: {err}"),
+            Error::Execute(err) => write!(f, "RPC failed: {err}"),
             Error::Get(err) => {
                 write!(f, "Failed to get operational data: {err}")
             }

@@ -505,7 +505,7 @@ fn get_timestamp() -> i64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .expect("System time before UNIX EPOCH!")
-        .as_secs() as i64
+        .as_nanos() as i64
 }
 
 pub(crate) fn start(

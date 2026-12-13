@@ -618,6 +618,8 @@ pub(crate) fn originate_check<V>(
         if lsa_same_contents(&old_lse.data, &lsa)
             && !old_lse.flags.contains(LsaEntryFlags::RECEIVED)
         {
+            // The pending LSA origination, if any, is no longer needed.
+            lsdb.delayed_orig.remove(&lsa_key);
             return;
         }
 
@@ -665,8 +667,17 @@ pub(crate) fn flush<V>(
 ) where
     V: Version,
 {
-    // Do not flush the same LSA more than once.
+    // Remove pending LSA origination, if any.
     let lse = &mut arenas.lsa_entries[lse_idx];
+    let (_, lsdb) = lsdb_index_mut(
+        &mut instance.state.lsdb,
+        &mut arenas.areas,
+        &mut arenas.interfaces,
+        lsdb_idx,
+    );
+    lsdb.delayed_orig.remove(&lse.data.hdr.key());
+
+    // Do not flush the same LSA more than once.
     if lse.data.hdr.is_maxage() {
         return;
     }
@@ -702,18 +713,6 @@ pub(crate) fn flush<V>(
         &lse.data,
         None,
     );
-
-    // Get LSA's LSDB.
-    let (_, lsdb) = lsdb_index_mut(
-        &mut instance.state.lsdb,
-        &mut arenas.areas,
-        &mut arenas.interfaces,
-        lsdb_idx,
-    );
-    let lsa_key = lse.data.hdr.key();
-
-    // Remove pending LSA origination, if any.
-    lsdb.delayed_orig.remove(&lsa_key);
 }
 
 // Flushes all self-originated LSAs from the LSDB.

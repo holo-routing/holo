@@ -154,7 +154,7 @@ impl Packet {
         if version != Self::VERSION {
             return Err(DecodeError::InvalidVersion(version));
         }
-        let diag = first_byte & 0x0F;
+        let diag = first_byte & 0x1F;
         let state = State::from_u8(sec_byte >> 6).unwrap();
         let flags = PacketFlags::from_bits_truncate(sec_byte & 0x3F);
         let detect_mult = buf.try_get_u8()?;

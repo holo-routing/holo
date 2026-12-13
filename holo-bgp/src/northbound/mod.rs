@@ -16,6 +16,7 @@ pub mod yang_gen {
     use holo_utils::bgp::{AfiSafi, Comm, ExtComm, Extv6Comm, LargeComm, Origin};
     use holo_utils::policy::DefaultPolicyType;
     use holo_utils::protocol::Protocol;
+    use holo_utils::southbound::NexthopSpecial;
     pub use routing::control_plane_protocols::control_plane_protocol::bgp;
 
     use crate::neighbor::{PeerType, fsm};

@@ -201,6 +201,13 @@ static LEAF_TYPES: &[(&str, TypeSpec)] = &[
         },
     ),
     (
+        "/ietf-routing-policy:routing-policy/policy-definitions/policy-definition/statements/statement/actions/ietf-bgp-policy:bgp-actions/set-next-hop",
+        TypeSpec {
+            rust_type: "BgpNexthop",
+            copy_semantics: true,
+        },
+    ),
+    (
         "/ietf-routing-policy:routing-policy/policy-definitions/policy-definition/statements/statement/actions/ietf-bgp-policy:bgp-actions/set-community/communities",
         TypeSpec {
             rust_type: "Comm",

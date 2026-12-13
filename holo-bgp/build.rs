@@ -80,6 +80,13 @@ static TYPEDEFS: &[(&str, TypeSpec)] = &[
             copy_semantics: true,
         },
     ),
+    (
+        "special-next-hop-type",
+        TypeSpec {
+            rust_type: "NexthopSpecial",
+            copy_semantics: true,
+        },
+    ),
 ];
 
 // BGP-specific YANG identity types.

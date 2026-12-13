@@ -15,6 +15,10 @@ module holo-ietf-bgp-policy-deviations {
     prefix bt;
   }
 
+  import holo-bgp {
+    prefix holo-bgp;
+  }
+
   organization
     "Holo Routing Stack";
 
@@ -32,6 +36,23 @@ module holo-ietf-bgp-policy-deviations {
          + ' or derived-from-or-self(., "bt:ipv6-unicast")' {
         error-message
           "Unsupported AFI-SAFI.";
+      }
+    }
+  }
+
+  /*
+   * Type changes
+   */
+
+  deviation "/rt-pol:routing-policy/rt-pol:policy-definitions/rt-pol:policy-definition/rt-pol:statements/rt-pol:statement/rt-pol:actions/bp:bgp-actions/bp:set-next-hop" {
+    description
+      "Adds the special next hops of static routes, which affect only
+       local forwarding. They take effect only in import policies, on
+       routes learned from neighbors.";
+    deviate replace {
+      type union {
+        type bp:bgp-next-hop-type;
+        type holo-bgp:special-next-hop-type;
       }
     }
   }

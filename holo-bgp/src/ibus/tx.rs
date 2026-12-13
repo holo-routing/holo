@@ -31,6 +31,13 @@ pub(crate) fn route_install(
     route: &LocalRoute,
     distance: u8,
 ) {
+    // A route whose next hop was set to a special next hop by an import
+    // policy is installed as a route of the corresponding type.
+    let kind = match route.attrs.base.value.nexthop_special {
+        Some(special) => special.into(),
+        None => RouteKind::Unicast,
+    };
+
     // Fill-in nexthops.
     let nexthops = route
         .nexthops
@@ -46,7 +53,7 @@ pub(crate) fn route_install(
     // Install route.
     let msg = RouteMsg {
         protocol: Protocol::BGP,
-        kind: RouteKind::Unicast,
+        kind,
         prefix: prefix.into(),
         distance: distance.into(),
         metric: route.attrs.base.value.med.unwrap_or(0),

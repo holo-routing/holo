@@ -881,8 +881,11 @@ fn compute_nexthops<A>(
 where
     A: AddressFamily,
 {
-    // Handle locally originated routes.
-    if best_route.origin.is_local() {
+    // Handle locally originated routes, and routes with a special next hop,
+    // which have no nexthops.
+    if best_route.origin.is_local()
+        || best_route.attrs.base.value.nexthop_special.is_some()
+    {
         return None;
     }
 
@@ -911,6 +914,7 @@ where
                 igp_cost: selection.igp_cost,
             };
             (selection.is_eligible()
+                && route.attrs.base.value.nexthop_special.is_none()
                 && route_ref.compare(&best_ref, selection_cfg, Some(mpath_cfg))
                     == RouteCompare::MultipathEqual)
                 .then(|| route.nexthop::<A>())
@@ -1210,6 +1214,9 @@ pub(crate) fn attrs_export_update<A>(
             attrs.base.cluster_list = None;
         }
     }
+
+    // A special next hop only affects local forwarding.
+    attrs.base.nexthop_special = None;
 
     // Update the next hop according to the route origin and the peer type.
     A::nexthop_tx_change(nbr, route.origin.is_local(), &mut attrs.base);

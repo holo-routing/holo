@@ -20,7 +20,7 @@ use crate::packet::error::LsaValidationError;
 use crate::packet::iana::{PacketType, RouterInfoCaps};
 use crate::packet::tlv::{AdjSidFlags, GrReason, PrefixSidFlags};
 use crate::spf::SpfLogType;
-use crate::{ospfv2, ospfv3, spf};
+use crate::{ospfv2, ospfv3};
 
 // Fletcher checksum (u16 displayed as hex, e.g. "0x1234").
 #[derive(Clone, Copy, Debug)]
@@ -65,16 +65,6 @@ impl ToYang for nsm::State {
             nsm::State::Exchange => "exchange".into(),
             nsm::State::Loading => "loading".into(),
             nsm::State::Full => "full".into(),
-        }
-    }
-}
-
-impl ToYang for spf::fsm::State {
-    fn to_yang(&self) -> Cow<'static, str> {
-        match self {
-            spf::fsm::State::Quiet => "quiet".into(),
-            spf::fsm::State::ShortWait => "short-wait".into(),
-            spf::fsm::State::LongWait => "long-wait".into(),
         }
     }
 }

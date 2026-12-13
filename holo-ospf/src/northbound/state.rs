@@ -146,11 +146,11 @@ impl<'a, V: Version> YangContainer<'a, Instance<V>> for ospf::spf_control::ietf_
     fn new(instance: &'a Instance<V>, _: &Self::ParentListEntry) -> Option<Self> {
         let state = instance.state.as_ref()?;
         Some(Self {
-            current_state: Some(state.spf_delay_state),
-            remaining_time_to_learn: state.spf_learn_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
-            remaining_hold_down: state.spf_hold_down_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
-            last_event_received: state.spf_last_event_rcvd.as_ref().map(|t| Timestamp(*t)).ignore_in_testing(),
-            next_spf_time: state.spf_delay_timer.as_ref().map(|timer| Timestamp(Instant::now() + timer.remaining())).ignore_in_testing(),
+            current_state: Some(state.spf_delay.state),
+            remaining_time_to_learn: state.spf_delay.learn_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
+            remaining_hold_down: state.spf_delay.hold_down_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
+            last_event_received: state.spf_delay.last_event_rcvd.as_ref().map(|t| Timestamp(*t)).ignore_in_testing(),
+            next_spf_time: state.spf_delay.delay_timer.as_ref().map(|timer| Timestamp(Instant::now() + timer.remaining())).ignore_in_testing(),
             last_spf_time: state.spf_last_time.as_ref().map(|t| Timestamp(*t)).ignore_in_testing(),
         })
     }

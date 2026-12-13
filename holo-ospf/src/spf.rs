@@ -12,6 +12,7 @@ use std::time::Instant;
 use chrono::Utc;
 use derive_new::new;
 use holo_utils::ip::AddressFamily;
+pub use holo_utils::spf_delay::fsm;
 use tracing::debug_span;
 
 use crate::area::Area;
@@ -271,30 +272,6 @@ pub trait VertexEdgeVersion<V: Version> {
     fn vertex_lsa(&self) -> V::VertexLsa;
 }
 
-// SPF Delay State Machine.
-pub mod fsm {
-    use serde::{Deserialize, Serialize};
-
-    #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
-    #[derive(Deserialize, Serialize)]
-    pub enum State {
-        #[default]
-        Quiet,
-        ShortWait,
-        LongWait,
-    }
-
-    #[derive(Debug, Eq, PartialEq)]
-    #[derive(Deserialize, Serialize)]
-    pub enum Event {
-        Igp,
-        DelayTimer,
-        HoldDownTimer,
-        LearnTimer,
-        ConfigChange,
-    }
-}
-
 // ===== impl SpfTriggerLsa =====
 
 impl<V> SpfTriggerLsa<V>
@@ -386,178 +363,39 @@ where
     let span = debug_span!("spf");
     let _span_guard = span.enter();
 
+    let old_state = instance.state.spf_delay.state;
     if instance.config.trace_opts.spf {
-        Debug::<V>::SpfDelayFsmEvent(&instance.state.spf_delay_state, &event)
-            .log();
+        Debug::<V>::SpfDelayFsmEvent(&old_state, &event).log();
     }
 
-    // Update time of last IGP event.
-    if event == fsm::Event::Igp {
-        instance.state.spf_last_event_rcvd = Some(Instant::now());
+    // Invoke the FSM event.
+    let spf_delay_eventp = &instance.tx.protocol_input.spf_delay_event;
+    let run_spf = instance
+        .state
+        .spf_delay
+        .fsm(event, &instance.config.spf_delay, |event, timeout| {
+            tasks::spf_delay_timer(event, timeout, spf_delay_eventp)
+        })
+        .map_err(|error| {
+            Error::SpfDelayUnexpectedEvent(error.state, error.event)
+        })?;
+
+    // Log the state transition, if any.
+    let new_state = instance.state.spf_delay.state;
+    if new_state != old_state && instance.config.trace_opts.spf {
+        Debug::<V>::SpfDelayFsmTransition(&old_state, &new_state).log();
     }
 
-    let new_fsm_state = match (instance.state.spf_delay_state, &event) {
-        // Transition 1: IGP event while in QUIET state.
-        (fsm::State::Quiet, fsm::Event::Igp) => {
-            // If SPF_TIMER is not already running, start it with value
-            // INITIAL_SPF_DELAY.
-            if instance.state.spf_delay_timer.is_none() {
-                let task = tasks::spf_delay_timer(
-                    instance,
-                    fsm::Event::DelayTimer,
-                    instance.config.spf_initial_delay,
-                );
-                instance.state.spf_delay_timer = Some(task);
-            }
-
-            // Start LEARN_TIMER with TIME_TO_LEARN_INTERVAL.
-            let task = tasks::spf_delay_timer(
-                instance,
-                fsm::Event::LearnTimer,
-                instance.config.spf_time_to_learn,
-            );
-            instance.state.spf_learn_timer = Some(task);
-
-            // Start HOLDDOWN_TIMER with HOLDDOWN_INTERVAL.
-            let task = tasks::spf_delay_timer(
-                instance,
-                fsm::Event::HoldDownTimer,
-                instance.config.spf_hold_down,
-            );
-            instance.state.spf_hold_down_timer = Some(task);
-
-            // Transition to SHORT_WAIT state.
-            Some(fsm::State::ShortWait)
-        }
-        // Transition 2: IGP event while in SHORT_WAIT.
-        (fsm::State::ShortWait, fsm::Event::Igp) => {
-            // Reset HOLDDOWN_TIMER to HOLDDOWN_INTERVAL.
-            if let Some(timer) = &mut instance.state.spf_hold_down_timer {
-                timer.reset(Some(instance.config.spf_hold_down));
-            }
-
-            // If SPF_TIMER is not already running, start it with value
-            // SHORT_SPF_DELAY.
-            if instance.state.spf_delay_timer.is_none() {
-                let task = tasks::spf_delay_timer(
-                    instance,
-                    fsm::Event::DelayTimer,
-                    instance.config.spf_short_delay,
-                );
-                instance.state.spf_delay_timer = Some(task);
-            }
-
-            // Remain in current state.
-            None
-        }
-        // Transition 3: LEARN_TIMER expiration.
-        (fsm::State::ShortWait, fsm::Event::LearnTimer) => {
-            instance.state.spf_learn_timer = None;
-
-            // Transition to LONG_WAIT state.
-            Some(fsm::State::LongWait)
-        }
-        // Transition 4: IGP event while in LONG_WAIT.
-        (fsm::State::LongWait, fsm::Event::Igp) => {
-            // Reset HOLDDOWN_TIMER to HOLDDOWN_INTERVAL.
-            if let Some(timer) = &mut instance.state.spf_hold_down_timer {
-                timer.reset(Some(instance.config.spf_hold_down));
-            }
-
-            // If SPF_TIMER is not already running, start it with value
-            // LONG_SPF_DELAY.
-            if instance.state.spf_delay_timer.is_none() {
-                let task = tasks::spf_delay_timer(
-                    instance,
-                    fsm::Event::DelayTimer,
-                    instance.config.spf_long_delay,
-                );
-                instance.state.spf_delay_timer = Some(task);
-            }
-
-            // Remain in current state.
-            None
-        }
-        // Transition 5: HOLDDOWN_TIMER expiration while in LONG_WAIT.
-        (fsm::State::LongWait, fsm::Event::HoldDownTimer) => {
-            instance.state.spf_hold_down_timer = None;
-
-            // Transition to QUIET state.
-            Some(fsm::State::Quiet)
-        }
-        // Transition 6: HOLDDOWN_TIMER expiration while in SHORT_WAIT.
-        (fsm::State::ShortWait, fsm::Event::HoldDownTimer) => {
-            instance.state.spf_hold_down_timer = None;
-
-            // Deactivate LEARN_TIMER.
-            instance.state.spf_learn_timer = None;
-
-            // Transition to QUIET state.
-            Some(fsm::State::Quiet)
-        }
-        // Transition 7: SPF_TIMER expiration while in QUIET.
-        // Transition 8: SPF_TIMER expiration while in SHORT_WAIT.
-        // Transition 9: SPF_TIMER expiration while in LONG_WAIT
-        (
-            fsm::State::Quiet | fsm::State::ShortWait | fsm::State::LongWait,
-            fsm::Event::DelayTimer,
-        ) => {
-            instance.state.spf_delay_timer = None;
-
-            // Compute SPF.
-            compute_spf(
-                instance,
-                &mut arenas.areas,
-                &mut arenas.interfaces,
-                &arenas.neighbors,
-                &arenas.lsa_entries,
-                false,
-            );
-
-            // Remain in current state.
-            None
-        }
-        // Custom FSM transition.
-        (
-            fsm::State::Quiet | fsm::State::ShortWait | fsm::State::LongWait,
-            fsm::Event::ConfigChange,
-        ) => {
-            // Cancel the next scheduled SPF run, but preserve the other timers.
-            instance.state.spf_delay_timer = None;
-
-            // Compute SPF.
-            compute_spf(
-                instance,
-                &mut arenas.areas,
-                &mut arenas.interfaces,
-                &arenas.neighbors,
-                &arenas.lsa_entries,
-                true,
-            );
-
-            // Remain in current state.
-            None
-        }
-        _ => {
-            return Err(Error::SpfDelayUnexpectedEvent(
-                instance.state.spf_delay_state,
-                event,
-            ));
-        }
-    };
-
-    if let Some(new_fsm_state) = new_fsm_state
-        && new_fsm_state != instance.state.spf_delay_state
-    {
-        // Effectively transition to the new FSM state.
-        if instance.config.trace_opts.spf {
-            Debug::<V>::SpfDelayFsmTransition(
-                &instance.state.spf_delay_state,
-                &new_fsm_state,
-            )
-            .log();
-        }
-        instance.state.spf_delay_state = new_fsm_state;
+    // Compute SPF.
+    if run_spf {
+        compute_spf(
+            instance,
+            &mut arenas.areas,
+            &mut arenas.interfaces,
+            &arenas.neighbors,
+            &arenas.lsa_entries,
+            event == fsm::Event::ConfigChange,
+        );
     }
 
     Ok(())

@@ -16,6 +16,7 @@ use holo_utils::bfd;
 use holo_utils::crypto::CryptoAlgo;
 use holo_utils::ip::{AddressFamily, IpAddrKind, IpNetworkKind};
 use holo_utils::protocol::Protocol;
+use holo_utils::spf_delay::SpfDelayCfg;
 use holo_utils::yang::{DataNodeRefExt, DataTreeExt};
 use holo_yang::TryFromYang;
 use yang5::data::{Data, DataNodeRef, DataTree};
@@ -85,11 +86,7 @@ pub struct InstanceCfg {
     pub preference: Preference,
     pub gr: InstanceGrCfg,
     pub max_paths: u16,
-    pub spf_initial_delay: Duration,
-    pub spf_short_delay: Duration,
-    pub spf_long_delay: Duration,
-    pub spf_hold_down: Duration,
-    pub spf_time_to_learn: Duration,
+    pub spf_delay: SpfDelayCfg,
     pub stub_router: bool,
     pub node_tags: BTreeSet<u32>,
     pub extended_lsa: bool,
@@ -299,19 +296,19 @@ where
             event_queue.insert(Event::RerunSpf);
         }
         ConfigChange::SpfControlIetfSpfDelayInitialDelay(initial_delay) => {
-            instance.config.spf_initial_delay = Duration::from_millis(initial_delay.into());
+            instance.config.spf_delay.initial_delay = Duration::from_millis(initial_delay.into());
         }
         ConfigChange::SpfControlIetfSpfDelayShortDelay(short_delay) => {
-            instance.config.spf_short_delay = Duration::from_millis(short_delay.into());
+            instance.config.spf_delay.short_delay = Duration::from_millis(short_delay.into());
         }
         ConfigChange::SpfControlIetfSpfDelayLongDelay(long_delay) => {
-            instance.config.spf_long_delay = Duration::from_millis(long_delay.into());
+            instance.config.spf_delay.long_delay = Duration::from_millis(long_delay.into());
         }
         ConfigChange::SpfControlIetfSpfDelayHoldDown(hold_down) => {
-            instance.config.spf_hold_down = Duration::from_millis(hold_down.into());
+            instance.config.spf_delay.hold_down = Duration::from_millis(hold_down.into());
         }
         ConfigChange::SpfControlIetfSpfDelayTimeToLearn(time_to_learn) => {
-            instance.config.spf_time_to_learn = Duration::from_millis(time_to_learn.into());
+            instance.config.spf_delay.time_to_learn = Duration::from_millis(time_to_learn.into());
         }
         ConfigChange::StubRouterAlways(op) => {
             instance.config.stub_router = op == ConfigOp::Create;
@@ -1284,11 +1281,6 @@ impl Default for InstanceCfg {
     fn default() -> InstanceCfg {
         let enabled = ospf::enabled::DFLT;
         let max_paths = ospf::spf_control::paths::DFLT;
-        let spf_initial_delay = Duration::from_millis(ospf::spf_control::ietf_spf_delay::initial_delay::DFLT.into());
-        let spf_short_delay = Duration::from_millis(ospf::spf_control::ietf_spf_delay::short_delay::DFLT.into());
-        let spf_long_delay = Duration::from_millis(ospf::spf_control::ietf_spf_delay::long_delay::DFLT.into());
-        let spf_hold_down = Duration::from_millis(ospf::spf_control::ietf_spf_delay::hold_down::DFLT.into());
-        let spf_time_to_learn = Duration::from_millis(ospf::spf_control::ietf_spf_delay::time_to_learn::DFLT.into());
         let extended_lsa = ospf::extended_lsa_support::DFLT;
         let sr_enabled = ospf::segment_routing::enabled::DFLT;
         let instance_id = ospf::instance_id::DFLT;
@@ -1300,11 +1292,7 @@ impl Default for InstanceCfg {
             preference: Default::default(),
             gr: Default::default(),
             max_paths,
-            spf_initial_delay,
-            spf_short_delay,
-            spf_long_delay,
-            spf_hold_down,
-            spf_time_to_learn,
+            spf_delay: SpfDelayCfg::default(),
             stub_router: false,
             node_tags: Default::default(),
             extended_lsa,
@@ -1312,6 +1300,29 @@ impl Default for InstanceCfg {
             instance_id,
             bier: Default::default(),
             trace_opts: Default::default(),
+        }
+    }
+}
+
+// YANG defaults for SpfDelayCfg, which can't implement Default in this crate.
+trait SpfDelayCfgDefault {
+    fn default() -> Self;
+}
+
+impl SpfDelayCfgDefault for SpfDelayCfg {
+    fn default() -> Self {
+        let initial_delay = Duration::from_millis(ospf::spf_control::ietf_spf_delay::initial_delay::DFLT.into());
+        let short_delay = Duration::from_millis(ospf::spf_control::ietf_spf_delay::short_delay::DFLT.into());
+        let long_delay = Duration::from_millis(ospf::spf_control::ietf_spf_delay::long_delay::DFLT.into());
+        let hold_down = Duration::from_millis(ospf::spf_control::ietf_spf_delay::hold_down::DFLT.into());
+        let time_to_learn = Duration::from_millis(ospf::spf_control::ietf_spf_delay::time_to_learn::DFLT.into());
+
+        Self {
+            initial_delay,
+            short_delay,
+            long_delay,
+            hold_down,
+            time_to_learn,
         }
     }
 }

@@ -24,7 +24,6 @@ use crate::packet::subtlvs::neighbor::{AdjSidFlags, MinMaxUniLinkDelayFlags, Uni
 use crate::packet::subtlvs::prefix::PrefixSidFlags;
 use crate::packet::tlv::{MtFlags, RouterCapFlags};
 use crate::packet::{AreaAddr, LanId, LevelNumber, LevelType, LspId, SystemId};
-use crate::spf;
 use crate::spf::SpfType;
 
 // ===== ToYang implementations =====
@@ -289,16 +288,6 @@ impl ToYang for LspLogReason {
         match self {
             LspLogReason::Refresh => "refresh".into(),
             LspLogReason::ContentChange => "content-change".into(),
-        }
-    }
-}
-
-impl ToYang for spf::fsm::State {
-    fn to_yang(&self) -> Cow<'static, str> {
-        match self {
-            spf::fsm::State::Quiet => "quiet".into(),
-            spf::fsm::State::ShortWait => "short-wait".into(),
-            spf::fsm::State::LongWait => "long-wait".into(),
         }
     }
 }

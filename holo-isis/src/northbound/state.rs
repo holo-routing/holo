@@ -76,11 +76,11 @@ impl<'a> YangList<'a, Instance> for isis::spf_control::ietf_spf_delay::level::Le
     fn new(_instance: &'a Instance, (level, spf_sched): &Self::ListEntry) -> Self {
         Self {
             level: *level as u8,
-            current_state: Some(spf_sched.delay_state),
-            remaining_time_to_learn: spf_sched.learn_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
-            remaining_hold_down: spf_sched.hold_down_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
-            last_event_received: spf_sched.last_event_rcvd.map(Timestamp).ignore_in_testing(),
-            next_spf_time: spf_sched.delay_timer.as_ref().map(|timer| Timestamp(Instant::now() + timer.remaining())).ignore_in_testing(),
+            current_state: Some(spf_sched.delay.state),
+            remaining_time_to_learn: spf_sched.delay.learn_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
+            remaining_hold_down: spf_sched.delay.hold_down_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
+            last_event_received: spf_sched.delay.last_event_rcvd.map(Timestamp).ignore_in_testing(),
+            next_spf_time: spf_sched.delay.delay_timer.as_ref().map(|timer| Timestamp(Instant::now() + timer.remaining())).ignore_in_testing(),
             last_spf_time: spf_sched.last_time.map(Timestamp).ignore_in_testing(),
         }
     }

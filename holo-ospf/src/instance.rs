@@ -17,7 +17,8 @@ use holo_protocol::{
 use holo_utils::ibus::IbusMsg;
 use holo_utils::ip::AddressFamily;
 use holo_utils::protocol::Protocol;
-use holo_utils::task::{TimeoutTask, protocol_select};
+use holo_utils::spf_delay::SpfDelay;
+use holo_utils::task::protocol_select;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender};
 
@@ -76,12 +77,8 @@ pub struct InstanceState<V: Version> {
     // LSDB of AS-scope LSAs.
     pub lsdb: Lsdb<V>,
     // SPF data.
-    pub spf_last_event_rcvd: Option<Instant>,
     pub spf_last_time: Option<Instant>,
-    pub spf_delay_state: spf::fsm::State,
-    pub spf_delay_timer: Option<TimeoutTask>,
-    pub spf_hold_down_timer: Option<TimeoutTask>,
-    pub spf_learn_timer: Option<TimeoutTask>,
+    pub spf_delay: SpfDelay,
     // List of LSAs that have changed since the last SPF computation.
     pub spf_trigger_lsas: Vec<SpfTriggerLsa<V>>,
     // Time the SPF was scheduled.
@@ -537,12 +534,8 @@ where
             af,
             router_id,
             lsdb: Default::default(),
-            spf_last_event_rcvd: None,
             spf_last_time: None,
-            spf_delay_state: spf::fsm::State::Quiet,
-            spf_delay_timer: None,
-            spf_hold_down_timer: None,
-            spf_learn_timer: None,
+            spf_delay: Default::default(),
             spf_trigger_lsas: Default::default(),
             spf_schedule_time: None,
             rib: Default::default(),

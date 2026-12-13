@@ -710,18 +710,14 @@ pub(crate) fn lsdb_maxage_sweep_interval(
 }
 
 // SPF delay timer task.
-pub(crate) fn spf_delay_timer<V>(
-    instance: &InstanceUpView<'_, V>,
+pub(crate) fn spf_delay_timer(
     event: spf::fsm::Event,
     timeout: Duration,
-) -> TimeoutTask
-where
-    V: Version,
-{
+    spf_delay_eventp: &UnboundedSender<messages::input::SpfDelayEventMsg>,
+) -> TimeoutTask {
     #[cfg(not(feature = "testing"))]
     {
-        let spf_delay_eventp =
-            instance.tx.protocol_input.spf_delay_event.clone();
+        let spf_delay_eventp = spf_delay_eventp.clone();
 
         TimeoutTask::new(timeout, move || async move {
             let msg = messages::input::SpfDelayEventMsg { event };

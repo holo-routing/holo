@@ -427,8 +427,10 @@ pub(crate) fn fsm(
         Debug::SpfDelayFsmEvent(spf_sched.delay_state, event).log();
     }
 
-    // Update time of last SPF triggering event.
-    spf_sched.last_event_rcvd = Some(Instant::now());
+    // Update time of last IGP event.
+    if event == fsm::Event::Igp {
+        spf_sched.last_event_rcvd = Some(Instant::now());
+    }
 
     let new_fsm_state = match (spf_sched.delay_state, &event) {
         // Transition 1: IGP event while in QUIET state.

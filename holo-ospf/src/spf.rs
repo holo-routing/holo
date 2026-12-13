@@ -391,8 +391,10 @@ where
             .log();
     }
 
-    // Update time of last SPF triggering event.
-    instance.state.spf_last_event_rcvd = Some(Instant::now());
+    // Update time of last IGP event.
+    if event == fsm::Event::Igp {
+        instance.state.spf_last_event_rcvd = Some(Instant::now());
+    }
 
     let new_fsm_state = match (instance.state.spf_delay_state, &event) {
         // Transition 1: IGP event while in QUIET state.

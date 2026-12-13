@@ -459,6 +459,7 @@ impl Header {
     const VERSION_PROTO_EXT: u8 = 1;
     const VERSION: u8 = 1;
     const SYSTEM_ID_LEN: u8 = 6;
+    const PDU_TYPE_MASK: u8 = 0x1f;
 
     pub const fn new(pdu_type: PduType) -> Self {
         Header {
@@ -497,8 +498,8 @@ impl Header {
             return Err(DecodeError::InvalidIdLength(id_len));
         }
 
-        // Parse PDU type.
-        let pdu_type = buf.try_get_u8()?;
+        // Parse PDU type, ignoring the reserved bits.
+        let pdu_type = buf.try_get_u8()? & Self::PDU_TYPE_MASK;
         let Some(pdu_type) = PduType::from_u8(pdu_type) else {
             return Err(DecodeError::UnknownPduType(pdu_type));
         };

@@ -148,7 +148,20 @@ pub(crate) fn leaf_spec(snode: &SchemaNode<'_>) -> Option<TypeSpec> {
     {
         return Some(*spec);
     }
-    Some(snode.leaf_type()?.spec())
+
+    // libyang reports `timestamp` leaves as `timeticks`, since the former
+    // doesn't restrict the latter. Tell them apart by the type name as written
+    // in the module, which requires a context created with `SET_PRIV_PARSED`.
+    let ltype = snode.leaf_type()?;
+    if ltype.typedef_name().as_deref() == Some("timeticks")
+        && snode.parsed_type_name().is_some_and(|name| {
+            name == "timestamp" || name.ends_with(":timestamp")
+        })
+    {
+        return typedef_spec("timestamp");
+    }
+
+    Some(ltype.spec())
 }
 
 // ===== helper functions =====
@@ -277,6 +290,11 @@ fn typedef_spec(typedef_name: &str) -> Option<TypeSpec> {
         // ietf-yang-types
         "timeticks" => Some(TypeSpec {
             rust_type: "Timeticks",
+            copy_semantics: true,
+        }),
+        // ietf-yang-types
+        "timestamp" => Some(TypeSpec {
+            rust_type: "Timestamp",
             copy_semantics: true,
         }),
         // ietf-routing-types

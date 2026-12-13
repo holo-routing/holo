@@ -7,11 +7,15 @@
 use std::borrow::Cow;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
+use std::sync::LazyLock as Lazy;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 
 use crate::{ToYang, TryFromYang};
+
+/// Epoch of all `Timestamp` values, set on first access unless forced earlier.
+pub static TIMESTAMP_EPOCH: Lazy<Instant> = Lazy::new(Instant::now);
 
 /// `timer-value-seconds16`: Duration in seconds, capped at u16::MAX.
 #[derive(Clone, Copy, Debug)]
@@ -28,6 +32,10 @@ pub struct TimerValueMillis(pub Duration);
 /// `timeticks`: elapsed time in 10ms units, u32 range.
 #[derive(Clone, Copy, Debug)]
 pub struct Timeticks(pub Instant);
+
+/// `timestamp`: time of an occurrence in 10ms units since `TIMESTAMP_EPOCH`.
+#[derive(Clone, Copy, Debug)]
+pub struct Timestamp(pub Instant);
 
 /// `timeticks64`: elapsed time in 10ms units, u64 range.
 #[derive(Clone, Copy, Debug)]
@@ -228,6 +236,29 @@ impl ToYang for Timeticks {
         let uptime = Instant::now() - self.0;
         let uptime = u32::try_from(uptime.as_millis() / 10).unwrap_or(u32::MAX);
         Cow::Owned(uptime.to_string())
+    }
+}
+
+// ===== impl Timestamp =====
+
+impl ToYang for Timestamp {
+    fn to_yang(&self) -> Cow<'static, str> {
+        const WRAP: u128 = 1 << 32;
+
+        // Ticks since the epoch, now and when the occurrence happened.
+        let epoch = *TIMESTAMP_EPOCH;
+        let now = Instant::now().saturating_duration_since(epoch);
+        let now = now.as_millis() / 10;
+        let ticks = self.0.saturating_duration_since(epoch).as_millis() / 10;
+
+        // The counter wraps around after 2^32 ticks. Occurrences prior to the
+        // last wrap around are reported as zero.
+        let ticks = if ticks / WRAP < now / WRAP {
+            0
+        } else {
+            ticks % WRAP
+        };
+        Cow::Owned(ticks.to_string())
     }
 }
 

@@ -13,7 +13,7 @@ use holo_northbound::notification;
 use holo_utils::bytes::Bytes;
 use holo_utils::option::OptionExt;
 use holo_yang::ToYang;
-use holo_yang::types::{Base64Str, Timeticks};
+use holo_yang::types::{Base64Str, Timestamp};
 
 use crate::adjacency::{Adjacency, AdjacencyEvent, AdjacencyState};
 use crate::error::AdjacencyRejectError;
@@ -300,7 +300,7 @@ pub(crate) fn lsp_received(instance: &InstanceUpView<'_>, iface: &Interface, lsp
         extended_circuit_id: iface.system.ifindex.ignore_in_testing(),
         lsp_id: Some(lsp.lsp_id),
         sequence: Some(lsp.seqno).ignore_in_testing(),
-        received_timestamp: lsp.base_time.map(Timeticks).ignore_in_testing(),
+        received_timestamp: lsp.base_time.map(Timestamp).ignore_in_testing(),
         neighbor_system_id: Some(system_id),
     };
     notification::send(&instance.tx.nb, path, data);
@@ -315,7 +315,7 @@ pub(crate) fn lsp_generation(instance: &InstanceUpView<'_>, lsp: &Lsp) {
         isis_level: Some(instance.config.level_type),
         lsp_id: Some(lsp.lsp_id),
         sequence: Some(lsp.seqno).ignore_in_testing(),
-        send_timestamp: lsp.base_time.map(Timeticks),
+        send_timestamp: lsp.base_time.map(Timestamp),
     };
     notification::send(&instance.tx.nb, path, data);
 }

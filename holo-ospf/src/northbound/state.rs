@@ -15,7 +15,7 @@ use holo_utils::num::SaturatingInto;
 use holo_utils::option::OptionExt;
 use holo_utils::protocol::Protocol;
 use holo_utils::sr::PrefixSidAlgo;
-use holo_yang::types::{HexStr, TimerValueMillis, TimerValueSecs16, Timeticks};
+use holo_yang::types::{HexStr, TimerValueMillis, TimerValueSecs16, Timestamp};
 use holo_yang::{ToYang, ToYangFlags};
 use num_traits::FromPrimitive;
 
@@ -149,9 +149,9 @@ impl<'a, V: Version> YangContainer<'a, Instance<V>> for ospf::spf_control::ietf_
             current_state: Some(state.spf_delay_state),
             remaining_time_to_learn: state.spf_learn_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
             remaining_hold_down: state.spf_hold_down_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
-            last_event_received: state.spf_last_event_rcvd.as_ref().map(|t| Timeticks(*t)).ignore_in_testing(),
-            next_spf_time: state.spf_delay_timer.as_ref().map(|timer| Timeticks(Instant::now() + timer.remaining())).ignore_in_testing(),
-            last_spf_time: state.spf_last_time.as_ref().map(|t| Timeticks(*t)).ignore_in_testing(),
+            last_event_received: state.spf_last_event_rcvd.as_ref().map(|t| Timestamp(*t)).ignore_in_testing(),
+            next_spf_time: state.spf_delay_timer.as_ref().map(|timer| Timestamp(Instant::now() + timer.remaining())).ignore_in_testing(),
+            last_spf_time: state.spf_last_time.as_ref().map(|t| Timestamp(*t)).ignore_in_testing(),
         })
     }
 }
@@ -962,9 +962,9 @@ impl<'a, V: Version> YangList<'a, Instance<V>> for ospf::spf_log::event::Event {
         Self {
             id: log.id,
             spf_type: Some(log.spf_type),
-            schedule_timestamp: Some(Timeticks(log.schedule_time)),
-            start_timestamp: Some(Timeticks(log.start_time)),
-            end_timestamp: Some(Timeticks(log.end_time)),
+            schedule_timestamp: Some(Timestamp(log.schedule_time)),
+            start_timestamp: Some(Timestamp(log.start_time)),
+            end_timestamp: Some(Timestamp(log.end_time)),
         }
     }
 }
@@ -1002,7 +1002,7 @@ impl<'a, V: Version> YangList<'a, Instance<V>> for ospf::lsa_log::event::Event {
     fn new(_instance: &'a Instance<V>, log: &Self::ListEntry) -> Self {
         Self {
             id: log.id,
-            received_timestamp: log.rcvd_time.as_ref().map(|t| Timeticks(*t)).ignore_in_testing(),
+            received_timestamp: log.rcvd_time.as_ref().map(|t| Timestamp(*t)).ignore_in_testing(),
             reason: Some(log.reason),
         }
     }

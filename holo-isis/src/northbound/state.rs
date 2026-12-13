@@ -19,7 +19,7 @@ use holo_utils::mac_addr::MacAddr;
 use holo_utils::option::OptionExt;
 use holo_utils::protocol::Protocol;
 use holo_utils::sr::{IgpAlgo, PrefixSidAlgo};
-use holo_yang::types::{HexStr, HexString, TimerValueMillis, TimerValueSecs16, Timeticks};
+use holo_yang::types::{HexStr, HexString, TimerValueMillis, TimerValueSecs16, Timestamp};
 use holo_yang::{ToYang, ToYangFlags};
 use ipnetwork::IpNetwork;
 use num_traits::FromPrimitive;
@@ -79,9 +79,9 @@ impl<'a> YangList<'a, Instance> for isis::spf_control::ietf_spf_delay::level::Le
             current_state: Some(spf_sched.delay_state),
             remaining_time_to_learn: spf_sched.learn_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
             remaining_hold_down: spf_sched.hold_down_timer.as_ref().map(|task| TimerValueMillis(task.remaining())).ignore_in_testing(),
-            last_event_received: spf_sched.last_event_rcvd.map(Timeticks).ignore_in_testing(),
-            next_spf_time: spf_sched.delay_timer.as_ref().map(|timer| Timeticks(Instant::now() + timer.remaining())).ignore_in_testing(),
-            last_spf_time: spf_sched.last_time.map(Timeticks).ignore_in_testing(),
+            last_event_received: spf_sched.last_event_rcvd.map(Timestamp).ignore_in_testing(),
+            next_spf_time: spf_sched.delay_timer.as_ref().map(|timer| Timestamp(Instant::now() + timer.remaining())).ignore_in_testing(),
+            last_spf_time: spf_sched.last_time.map(Timestamp).ignore_in_testing(),
         }
     }
 }
@@ -101,9 +101,9 @@ impl<'a> YangList<'a, Instance> for isis::spf_log::event::Event {
             id: log.id,
             spf_type: Some(log.spf_type),
             level: Some(log.level as u8),
-            schedule_timestamp: log.schedule_time.map(Timeticks),
-            start_timestamp: Some(Timeticks(log.start_time)),
-            end_timestamp: Some(Timeticks(log.end_time)),
+            schedule_timestamp: log.schedule_time.map(Timestamp),
+            start_timestamp: Some(Timestamp(log.start_time)),
+            end_timestamp: Some(Timestamp(log.end_time)),
         }
     }
 }
@@ -139,7 +139,7 @@ impl<'a> YangList<'a, Instance> for isis::lsp_log::event::Event {
         Self {
             id: log.id,
             level: Some(log.level as u8),
-            received_timestamp: log.rcvd_time.map(Timeticks).ignore_in_testing(),
+            received_timestamp: log.rcvd_time.map(Timestamp).ignore_in_testing(),
             reason: Some(log.reason),
         }
     }
@@ -2218,7 +2218,7 @@ impl<'a> YangList<'a, Instance> for isis::interfaces::interface::adjacencies::ad
             usage: Some(adj.level_usage),
             hold_timer: adj.holdtimer.as_ref().map(|task| TimerValueSecs16(task.remaining())).ignore_in_testing(),
             neighbor_priority: adj.lan.map(|adj_lan| adj_lan.priority),
-            lastuptime: adj.last_uptime.map(Timeticks).ignore_in_testing(),
+            lastuptime: adj.last_uptime.map(Timestamp).ignore_in_testing(),
             state: Some(adj.state),
             area_addresses: Some(Box::new(area_addresses)),
             ipv4_addresses: Some(Box::new(ipv4_addresses)),

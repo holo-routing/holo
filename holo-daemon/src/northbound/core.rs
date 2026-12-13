@@ -5,7 +5,7 @@
 //
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock as Lazy};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -23,6 +23,7 @@ use holo_utils::yang::{ContextExt, SchemaNodeExt};
 use holo_utils::{Database, ibus};
 use holo_yang as yang;
 use holo_yang::YANG_CTX;
+use holo_yang::types::TIMESTAMP_EPOCH;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -121,6 +122,9 @@ impl Northbound {
         yang::load_modules(&mut yang_ctx, &yang::implemented_modules::ALL);
         yang_ctx.cache_data_paths();
         YANG_CTX.set(Arc::new(yang_ctx)).unwrap();
+
+        // Set the epoch of YANG timestamps.
+        Lazy::force(&TIMESTAMP_EPOCH);
 
         // Create empty running configuration.
         let yang_ctx = YANG_CTX.get().unwrap();

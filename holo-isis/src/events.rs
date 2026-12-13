@@ -1368,7 +1368,7 @@ pub(crate) fn process_send_psnp(
     let ext_seqnum = iface.ext_seqnum_next(level);
     let pdu = Pdu::Snp(Snp::new(
         level,
-        LanId::from((instance.state.system_id, iface.state.circuit_id)),
+        LanId::from((instance.state.system_id, 0)),
         None,
         SnpTlvs::new(lsp_entries, ext_seqnum, None),
     ));
@@ -1400,9 +1400,8 @@ pub(crate) fn process_send_csnp(
         return Ok(());
     }
 
-    // Set CSNP source.
-    let source =
-        LanId::from((instance.state.system_id, iface.state.circuit_id));
+    // Set CSNP source (with zero Circuit ID).
+    let source = LanId::from((instance.state.system_id, 0));
 
     // Calculate maximum of LSP entries per PDU.
     let max_lsp_entries = SnpTlvs::max_lsp_entries(

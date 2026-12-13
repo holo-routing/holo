@@ -1303,7 +1303,14 @@ where
 
     // Originate LSA.
     if let Some(ldo) = lsdb.delayed_orig.remove(&lsa_key) {
-        lsdb::originate(instance, arenas, lsdb_idx, ldo.data);
+        lsdb::originate_next(
+            instance,
+            arenas,
+            lsdb_idx,
+            ldo.options,
+            lsa_key.lsa_id,
+            ldo.body,
+        );
     }
 
     Ok(())

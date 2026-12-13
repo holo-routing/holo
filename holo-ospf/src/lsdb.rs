@@ -141,9 +141,12 @@ pub enum LsaOriginateEvent {
     NodeTagsChange,
 }
 
+// LSA whose origination was postponed by the MinLSInterval check.
 #[derive(Debug)]
+#[derive(new)]
 pub struct LsaDelayedOrig<V: Version> {
-    pub data: Lsa<V>,
+    pub options: Option<V::PacketOptions>,
+    pub body: V::LsaBody,
     pub timeout: TimeoutTask,
 }
 
@@ -599,15 +602,6 @@ pub(crate) fn originate_check<V>(
     let adv_rtr = instance.state.router_id;
     let lsa_key = LsaKey::new(lsa_body.lsa_type(), adv_rtr, lsa_id);
 
-    // Get next sequence number.
-    let seq_no = lsdb
-        .get(&arenas.lsa_entries, &lsa_key)
-        .map(|(_, old_lse)| old_lse.data.hdr.seq_no() + 1)
-        .unwrap_or(LSA_INIT_SEQ_NO);
-
-    // Make new LSA.
-    let lsa = Lsa::new(0, options, lsa_id, adv_rtr, seq_no, lsa_body);
-
     // Check if an instance of this LSA already exists in the LSDB.
     if let Some((_, old_lse)) = lsdb.get(&arenas.lsa_entries, &lsa_key) {
         // If an LSA with identical contents already exists in the LSDB, skip
@@ -615,8 +609,10 @@ pub(crate) fn originate_check<V>(
         //
         // However, if the database copy was received through flooding, proceed
         // to originate a new instance with an updated sequence number.
-        if lsa_same_contents(&old_lse.data, &lsa)
-            && !old_lse.flags.contains(LsaEntryFlags::RECEIVED)
+        if !old_lse.flags.contains(LsaEntryFlags::RECEIVED)
+            && !old_lse.data.hdr.is_maxage()
+            && old_lse.data.hdr.options() == options
+            && old_lse.data.body == lsa_body
         {
             // The pending LSA origination, if any, is no longer needed.
             lsdb.delayed_orig.remove(&lsa_key);
@@ -628,7 +624,7 @@ pub(crate) fn originate_check<V>(
             || lsa_min_orig_interval_check(old_lse)
         {
             if instance.config.trace_opts.flooding {
-                Debug::<V>::LsaOriginateMinInterval(&lsa.hdr).log();
+                Debug::<V>::LsaOriginateMinInterval(&old_lse.data.hdr).log();
             }
 
             match lsdb.delayed_orig.entry(lsa_key) {
@@ -636,7 +632,8 @@ pub(crate) fn originate_check<V>(
                     // Update the LSA that will be originated, but keep the
                     // current timeout.
                     let ldo = o.get_mut();
-                    ldo.data = lsa;
+                    ldo.options = options;
+                    ldo.body = lsa_body;
                 }
                 hash_map::Entry::Vacant(v) => {
                     // Start timer to postpone originating the LSA.
@@ -646,12 +643,46 @@ pub(crate) fn originate_check<V>(
                         old_lse.data.base_time,
                         &instance.tx.protocol_input.lsa_orig_delayed_timer,
                     );
-                    v.insert(LsaDelayedOrig { data: lsa, timeout });
+                    let ldo = LsaDelayedOrig::new(options, lsa_body, timeout);
+                    v.insert(ldo);
                 }
             }
             return;
         }
     }
+
+    // Effectively originate the LSA.
+    originate_next(instance, arenas, lsdb_idx, options, lsa_id, lsa_body);
+}
+
+// Builds the next instance of the LSA from its contents and originates it.
+pub(crate) fn originate_next<V>(
+    instance: &mut InstanceUpView<'_, V>,
+    arenas: &mut InstanceArenas<V>,
+    lsdb_idx: LsdbIndex,
+    options: Option<V::PacketOptions>,
+    lsa_id: Ipv4Addr,
+    lsa_body: V::LsaBody,
+) where
+    V: Version,
+{
+    let (_, lsdb) = lsdb_index_mut(
+        &mut instance.state.lsdb,
+        &mut arenas.areas,
+        &mut arenas.interfaces,
+        lsdb_idx,
+    );
+    let adv_rtr = instance.state.router_id;
+    let lsa_key = LsaKey::new(lsa_body.lsa_type(), adv_rtr, lsa_id);
+
+    // Get next sequence number.
+    let seq_no = lsdb
+        .get(&arenas.lsa_entries, &lsa_key)
+        .map(|(_, old_lse)| old_lse.data.hdr.seq_no() + 1)
+        .unwrap_or(LSA_INIT_SEQ_NO);
+
+    // Make new LSA.
+    let lsa = Lsa::new(0, options, lsa_id, adv_rtr, seq_no, lsa_body);
 
     // Effectively originate the LSA.
     originate(instance, arenas, lsdb_idx, lsa);

@@ -174,7 +174,13 @@ where
 // OSPF version-specific code.
 pub trait LsaBodyVersion<V: Version>
 where
-    Self: Send + Sync + Clone + std::fmt::Debug + Serialize + DeserializeOwned,
+    Self: Send
+        + Sync
+        + Clone
+        + PartialEq
+        + std::fmt::Debug
+        + Serialize
+        + DeserializeOwned,
 {
     fn decode(
         af: AddressFamily,

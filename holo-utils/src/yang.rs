@@ -10,9 +10,7 @@ use holo_yang::TryFromYang;
 use tracing::error;
 use yang5::context::Context;
 use yang5::data::{Data, DataNodeRef, DataTree};
-use yang5::schema::{
-    DataValueType, SchemaLeafType, SchemaNode, SchemaPathFormat,
-};
+use yang5::schema::{SchemaNode, SchemaPathFormat};
 
 //
 // YANG path type.
@@ -41,14 +39,6 @@ pub trait SchemaNodeExt {
     ///
     /// Panics if the data path hasn't been cached yet.
     fn data_path(&self) -> String;
-}
-
-/// Extension methods for `SchemaLeafType`.
-pub trait SchemaLeafTypeExt {
-    /// Returns the names of the identities listed in the `base` statements
-    /// of an identityref leaf type. Returns an empty vector for leaf types
-    /// of any other kind.
-    fn identityref_bases(&self) -> Vec<String>;
 }
 
 /// Extension methods for `DataTree`.
@@ -152,35 +142,6 @@ impl SchemaNodeExt for SchemaNode<'_> {
             .expect("Schema node private pointer uninitialized");
         let data_path = unsafe { std::ffi::CStr::from_ptr(data_path as _) };
         data_path.to_str().expect("Invalid UTF-8").to_owned()
-    }
-}
-
-// ===== impl SchemaLeafType =====
-
-impl SchemaLeafTypeExt for SchemaLeafType<'_> {
-    fn identityref_bases(&self) -> Vec<String> {
-        let mut bases = Vec::new();
-        if self.base_type() != DataValueType::IdentityRef {
-            return bases;
-        }
-        // SAFETY: the compiled type of an identityref is a
-        // `lysc_type_identityref`, whose bases field is a libyang sized
-        // array storing its length in the 64 bits that precede the first
-        // element.
-        unsafe {
-            let raw = self.as_raw() as *const yang5::ffi::lysc_type_identityref;
-            let array = (*raw).bases;
-            if array.is_null() {
-                return bases;
-            }
-            let count = *(array as *const u64).sub(1);
-            for idx in 0..count as usize {
-                let ident = *array.add(idx);
-                let name = std::ffi::CStr::from_ptr((*ident).name);
-                bases.push(name.to_string_lossy().into_owned());
-            }
-        }
-        bases
     }
 }
 

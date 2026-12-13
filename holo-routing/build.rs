@@ -7,6 +7,7 @@
 use holo_northbound::yang_codegen;
 use holo_northbound::yang_codegen::types::TypeSpec;
 use holo_yang as yang;
+use yang5::context::ContextFlags;
 
 // Routing-specific YANG types.
 static TYPEDEFS: &[(&str, TypeSpec)] = &[
@@ -140,7 +141,7 @@ static LEAF_TYPES: &[(&str, TypeSpec)] = &[
 ];
 
 fn main() {
-    let mut yang_ctx = yang::new_context();
+    let mut yang_ctx = yang::new_context(ContextFlags::SET_PRIV_PARSED);
     let modules = yang::implemented_modules::ROUTING;
     yang::load_modules(&mut yang_ctx, modules);
     // NOTE: IS-IS and OSPF are implemented in holo-isis and holo-ospf, but

@@ -7,6 +7,7 @@
 use holo_northbound::yang_codegen;
 use holo_northbound::yang_codegen::types::TypeSpec;
 use holo_yang as yang;
+use yang5::context::ContextFlags;
 
 // VRRP-specific YANG types.
 static TYPEDEFS: &[(&str, TypeSpec)] = &[(
@@ -47,7 +48,7 @@ static LEAF_TYPES: &[(&str, TypeSpec)] = &[(
 fn main() {
     holo_platform::network_backend();
 
-    let mut yang_ctx = yang::new_context();
+    let mut yang_ctx = yang::new_context(ContextFlags::SET_PRIV_PARSED);
     let modules = yang::implemented_modules::VRRP;
     yang::load_modules(&mut yang_ctx, modules);
     yang_codegen::types::register_typedefs(TYPEDEFS);

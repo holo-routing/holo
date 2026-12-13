@@ -61,7 +61,7 @@ maplit = "1.0"
 md-5 = "0.11"
 nix = { version = "0.31", features = ["fs", "net", "socket", "uio", "user"] }
 netlink-packet-core = "0.9"
-netlink-packet-route = "0.33"
+netlink-packet-route = "0.34"
 netlink-sys = "0.9"
 num-derive = "0.5"
 num-traits = "0.2"
@@ -71,11 +71,11 @@ prost = "0.14"
 rand = { version = "0.10", features = ["thread_rng"] }
 redb = "5.0"
 regex = { version = "1.13", default-features = false, features = ["std", "perf"] }
-rtnetlink = "0.23"
-rustc_tools_util = "0.4.2"
+rtnetlink = "0.24"
+rustc_tools_util = "0.4.3"
 serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = "1.0"
-serde_with = "3.24"
+serde_with = "3.25"
 sha-crypt = "0.6"
 sha1 = "0.11"
 sha2 = "0.11"
@@ -84,12 +84,12 @@ smallvec = { version = "1.16", features = ["serde"] }
 socket2 = { version = "0.6", features = ["all"] }
 sysctl = "0.7"
 tokio = { version = "1.54", features = ["io-util", "macros", "rt", "sync", "time"] }
-tonic = { version = "0.14", features = ["tls-ring"] }
+tonic = { version = "0.14", features = ["tls-aws-lc"] }
 tonic-prost = "0.14"
 tonic-prost-build = "0.14"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-yang5 = { version = "0.6" }
+yang5 = { version = "0.7" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }

@@ -66,7 +66,7 @@ fn main() {
     });
 
     // Initialize YANG context.
-    let mut yang_ctx = yang::new_context();
+    let mut yang_ctx = yang::new_context(ContextFlags::empty());
     yang_ctx.set_options(ContextFlags::ALL_IMPLEMENTED).unwrap();
 
     // Load base YANG modules that define features used by other modules.

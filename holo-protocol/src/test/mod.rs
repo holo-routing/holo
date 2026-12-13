@@ -14,6 +14,7 @@ use holo_yang as yang;
 use holo_yang::YANG_CTX;
 use tokio::sync::mpsc::Receiver;
 use tracing::info;
+use yang5::context::ContextFlags;
 
 use crate::ProtocolInstance;
 use crate::test::stub::TestMsg;
@@ -66,7 +67,7 @@ fn init_tracing() {
 
 // Creates YANG context and load all implemented modules.
 fn init_yang() {
-    let mut yang_ctx = yang::new_context();
+    let mut yang_ctx = yang::new_context(ContextFlags::empty());
     yang::load_modules(&mut yang_ctx, &yang::implemented_modules::ALL);
     yang_ctx.cache_data_paths();
     YANG_CTX.set(Arc::new(yang_ctx)).unwrap();

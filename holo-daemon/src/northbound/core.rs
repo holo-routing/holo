@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::{debug, error, info, instrument, trace, warn};
+use yang5::context::ContextFlags;
 use yang5::data::{
     Data, DataDiffFlags, DataFormat, DataPrinterFlags, DataTree,
     DataValidationFlags,
@@ -116,7 +117,7 @@ impl Northbound {
         let db = Arc::new(db);
 
         // Create global YANG context.
-        let mut yang_ctx = yang::new_context();
+        let mut yang_ctx = yang::new_context(ContextFlags::empty());
         yang::load_modules(&mut yang_ctx, &yang::implemented_modules::ALL);
         yang_ctx.cache_data_paths();
         YANG_CTX.set(Arc::new(yang_ctx)).unwrap();

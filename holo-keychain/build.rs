@@ -7,6 +7,7 @@
 use holo_northbound::yang_codegen;
 use holo_northbound::yang_codegen::types::TypeSpec;
 use holo_yang as yang;
+use yang5::context::ContextFlags;
 
 // Keychain-specific YANG identity types.
 static IDENTITY_TYPES: &[(&str, TypeSpec)] = &[(
@@ -18,7 +19,7 @@ static IDENTITY_TYPES: &[(&str, TypeSpec)] = &[(
 )];
 
 fn main() {
-    let mut yang_ctx = yang::new_context();
+    let mut yang_ctx = yang::new_context(ContextFlags::SET_PRIV_PARSED);
     let modules = yang::implemented_modules::KEYCHAIN;
     yang::load_modules(&mut yang_ctx, modules);
     yang_codegen::types::register_identity_types(&yang_ctx, IDENTITY_TYPES);

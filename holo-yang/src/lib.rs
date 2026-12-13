@@ -503,10 +503,13 @@ pub trait TryFromYang: Sized {
 
 // ===== global functions =====
 
-// Creates empty YANG context.
-pub fn new_context() -> Context {
+// Creates empty YANG context, with the given options in addition to the
+// default ones.
+pub fn new_context(options: ContextFlags) -> Context {
     let mut ctx = Context::new(
-        ContextFlags::NO_YANGLIBRARY | ContextFlags::DISABLE_SEARCHDIRS,
+        ContextFlags::NO_YANGLIBRARY
+            | ContextFlags::DISABLE_SEARCHDIRS
+            | options,
     )
     .expect("Failed to create YANG context");
     ctx.set_embedded_modules(&YANG_EMBEDDED_MODULES);

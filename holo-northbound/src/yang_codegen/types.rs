@@ -7,7 +7,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-use holo_utils::yang::SchemaLeafTypeExt;
 use yang5::context::Context;
 use yang5::schema::{
     DataValueType, SchemaLeafType, SchemaNode, SchemaNodeKind, SchemaPathFormat,
@@ -59,9 +58,7 @@ impl SchemaLeafTypeCodegenExt for SchemaLeafType<'_> {
 
         // Handle identityref, resolved by the name of its base identity.
         if let Some(spec) = IDENTITY_TYPES.get().and_then(|map| {
-            self.identityref_bases()
-                .iter()
-                .find_map(|base| map.get(base.as_str()))
+            self.identity_bases().find_map(|base| map.get(base.name()))
         }) {
             return *spec;
         }
@@ -92,9 +89,13 @@ pub fn register_identity_types(
 ) {
     let mut bases = HashSet::new();
     for ltype in yang_ctx.traverse().filter_map(|snode| snode.leaf_type()) {
-        bases.extend(ltype.identityref_bases());
+        bases.extend(ltype.identity_bases().map(|base| base.name().to_owned()));
         if let Some(real_type) = ltype.leafref_real_type() {
-            bases.extend(real_type.identityref_bases());
+            bases.extend(
+                real_type
+                    .identity_bases()
+                    .map(|base| base.name().to_owned()),
+            );
         }
     }
     for (name, _) in identity_types {

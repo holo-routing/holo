@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use holo_yang as yang;
 use num_traits::cast::AsPrimitive;
-use yang5::context::Context;
+use yang5::context::{Context, ContextFlags};
 use yang5::schema::{SchemaNodeKind, SchemaOutputFormat, SchemaPrinterFlags};
 
 #[derive(Debug, Default)]
@@ -231,7 +231,7 @@ fn main() {
     });
 
     // Initialize YANG context.
-    let mut yang_ctx = yang::new_context();
+    let mut yang_ctx = yang::new_context(ContextFlags::empty());
 
     // Load YANG modules.
     for module_name in &args.modules {

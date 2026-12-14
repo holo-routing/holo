@@ -4524,9 +4524,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "yang5"
-version = "0.7.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e58e0869d7bd0e0edabab84969c3146c6ab2337a5ed899abc96f74e45954615"
+checksum = "5c7d8e2150b73e2c81609c0cfab6e88c33c718eefd07f10ee19278dd4dc32661"
 dependencies = [
  "bitflags 2.13.2",
  "libc",

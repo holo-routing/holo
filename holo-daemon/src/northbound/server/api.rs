@@ -42,7 +42,7 @@ pub mod client {
 
     #[derive(Debug)]
     pub struct GetStateRequest {
-        pub path: Option<Path>,
+        pub path: Path,
         pub responder: Responder<Result<GetStateResponse>>,
     }
 
@@ -53,7 +53,7 @@ pub mod client {
 
     #[derive(Debug)]
     pub struct GetConfigRequest {
-        pub path: Option<Path>,
+        pub path: Path,
         pub responder: Responder<Result<GetConfigResponse>>,
     }
 

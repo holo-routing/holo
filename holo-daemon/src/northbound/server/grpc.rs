@@ -200,7 +200,7 @@ impl proto::Northbound for NorthboundService {
         let encoding = proto::Encoding::try_from(grpc_request.encoding)
             .map_err(|_| Status::invalid_argument("Invalid data encoding"))?;
         let with_defaults = grpc_request.with_defaults;
-        let path = grpc_request.path.map(Path::from);
+        let path = grpc_request.path.map(Path::from).unwrap_or_default();
         let nb_request =
             api::client::Request::GetState(api::client::GetStateRequest {
                 path,
@@ -242,7 +242,7 @@ impl proto::Northbound for NorthboundService {
         let encoding = proto::Encoding::try_from(grpc_request.encoding)
             .map_err(|_| Status::invalid_argument("Invalid data encoding"))?;
         let with_defaults = grpc_request.with_defaults;
-        let path = grpc_request.path.map(Path::from);
+        let path = grpc_request.path.map(Path::from).unwrap_or_default();
         let nb_request =
             api::client::Request::GetConfig(api::client::GetConfigRequest {
                 path,

@@ -121,15 +121,15 @@ impl proto::GNmi for GNmiService {
             // configuration and state data when both are requested.
             let dtree = match data_type {
                 proto::get_request::DataType::Config => {
-                    self.get_config(Some(path)).await?
+                    self.get_config(path).await?
                 }
                 proto::get_request::DataType::State
                 | proto::get_request::DataType::Operational => {
-                    self.get_state(Some(path)).await?
+                    self.get_state(path).await?
                 }
                 proto::get_request::DataType::All => {
-                    let mut dtree = self.get_state(Some(path.clone())).await?;
-                    let dtree_config = self.get_config(Some(path)).await?;
+                    let mut dtree = self.get_state(path.clone()).await?;
+                    let dtree_config = self.get_config(path).await?;
                     dtree.merge(&dtree_config).map_err(|_| {
                         Status::internal(
                             "Failed to merge configuration and state data",
@@ -186,7 +186,7 @@ impl proto::GNmi for GNmiService {
         let mut candidate = if !grpc_request.replace.is_empty() {
             DataTree::new(yang_ctx)
         } else {
-            self.get_config(None).await?
+            self.get_config(Path::default()).await?
         };
 
         // Create oneshot channel to receive response back from the northbound.
@@ -390,10 +390,7 @@ impl GNmiService {
             .collect()
     }
 
-    async fn get_state(
-        &self,
-        path: Option<Path>,
-    ) -> Result<DataTree<'static>, Status> {
+    async fn get_state(&self, path: Path) -> Result<DataTree<'static>, Status> {
         // Create oneshot channel to receive response back from the northbound.
         let (responder_tx, responder_rx) = oneshot::channel();
 
@@ -412,7 +409,7 @@ impl GNmiService {
 
     async fn get_config(
         &self,
-        path: Option<Path>,
+        path: Path,
     ) -> Result<DataTree<'static>, Status> {
         // Create oneshot channel to receive response back from the northbound.
         let (responder_tx, responder_rx) = oneshot::channel();

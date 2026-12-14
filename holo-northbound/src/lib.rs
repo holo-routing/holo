@@ -61,7 +61,7 @@ impl<T: YangObject> YangObjectDyn for T {
 }
 
 // A YANG data path, represented as a sequence of elements.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[derive(Deserialize, Serialize)]
 pub struct Path {
     // Ordered list of elements forming the path.

@@ -126,7 +126,7 @@ impl NorthboundStub {
         // Prepare request.
         let (responder_tx, responder_rx) = oneshot::channel();
         let request = api::daemon::Request::Get(api::daemon::GetRequest {
-            path: None,
+            path: Default::default(),
             responder: Some(responder_tx),
         });
 

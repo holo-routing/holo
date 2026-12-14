@@ -256,7 +256,7 @@ where
 fn relay_request(nb_tx: NbDaemonSender, path: Path) -> GetReceiver {
     let (responder_tx, responder_rx) = oneshot::channel();
     let request = api::daemon::GetRequest {
-        path: Some(path),
+        path,
         responder: Some(responder_tx),
     };
     tokio::task::spawn(async move {
@@ -455,7 +455,7 @@ where
 
 pub(crate) fn process_get<P>(
     provider: &P,
-    path: Option<Path>,
+    path: Path,
 ) -> Result<api::daemon::GetResponse, Error>
 where
     P: Provider,
@@ -464,9 +464,11 @@ where
     let mut dtree = DataTree::new(yang_ctx);
     let mut relay_list = vec![];
 
-    let path = path
-        .filter(|path| !path.elems.is_empty())
-        .unwrap_or_else(|| Path::from_yang_path(&provider.top_level_node()));
+    let path = if path.elems.is_empty() {
+        Path::from_yang_path(&provider.top_level_node())
+    } else {
+        path
+    };
     let resolved = resolve_path(&path)?;
 
     // Create the root data node and expand the remaining path.

@@ -252,18 +252,18 @@ impl Northbound {
     // Processes a `GetState` message received from an external client.
     async fn process_client_get_state(
         &self,
-        path: Option<Path>,
+        path: Path,
     ) -> Result<capi::client::GetStateResponse> {
-        let dtree = self.get_state(path.as_ref()).await?;
+        let dtree = self.get_state(&path).await?;
         Ok(capi::client::GetStateResponse { dtree })
     }
 
     // Processes a `GetConfig` message received from an external client.
     fn process_client_get_config(
         &self,
-        path: Option<Path>,
+        path: Path,
     ) -> Result<capi::client::GetConfigResponse> {
-        let dtree = self.get_configuration(path.as_ref())?;
+        let dtree = self.get_configuration(&path)?;
         Ok(capi::client::GetConfigResponse { dtree })
     }
 
@@ -562,37 +562,29 @@ impl Northbound {
     }
 
     // Gets a full or partial copy of the running configuration.
-    fn get_configuration(
-        &self,
-        path: Option<&Path>,
-    ) -> Result<DataTree<'static>> {
-        match path {
-            Some(path) => {
-                let yang_ctx = YANG_CTX.get().unwrap();
-                let mut dtree = DataTree::new(yang_ctx);
-                for dnode in self
-                    .running_config
-                    .find_xpath(&path.to_string())
-                    .map_err(Error::YangInvalidPath)?
-                {
-                    let subtree =
-                        dnode.duplicate(true).map_err(Error::YangInternal)?;
-                    dtree.merge(&subtree).map_err(Error::YangInternal)?;
-                }
-                Ok(dtree)
+    fn get_configuration(&self, path: &Path) -> Result<DataTree<'static>> {
+        // An empty path stands for the whole configuration.
+        if path.elems.is_empty() {
+            self.running_config.duplicate().map_err(Error::YangInternal)
+        } else {
+            let yang_ctx = YANG_CTX.get().unwrap();
+            let mut dtree = DataTree::new(yang_ctx);
+            for dnode in self
+                .running_config
+                .find_xpath(&path.to_string())
+                .map_err(Error::YangInvalidPath)?
+            {
+                let subtree =
+                    dnode.duplicate(true).map_err(Error::YangInternal)?;
+                dtree.merge(&subtree).map_err(Error::YangInternal)?;
             }
-            None => {
-                self.running_config.duplicate().map_err(Error::YangInternal)
-            }
+            Ok(dtree)
         }
     }
 
     // Gets dynamically generated operational data for the provided path. The
     // request might span multiple data providers.
-    async fn get_state(
-        &self,
-        path: Option<&Path>,
-    ) -> Result<DataTree<'static>> {
+    async fn get_state(&self, path: &Path) -> Result<DataTree<'static>> {
         let yang_ctx = YANG_CTX.get().unwrap();
         let mut dtree = DataTree::new(yang_ctx);
 
@@ -601,7 +593,7 @@ impl Northbound {
             let (responder_tx, responder_rx) = oneshot::channel();
             let request =
                 papi::daemon::Request::Get(papi::daemon::GetRequest {
-                    path: path.cloned(),
+                    path: path.clone(),
                     responder: Some(responder_tx),
                 });
             daemon_tx.send(request).await.unwrap();

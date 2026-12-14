@@ -45,7 +45,7 @@ pub mod daemon {
 
     #[derive(Debug, Deserialize, Serialize)]
     pub struct GetRequest {
-        pub path: Option<Path>,
+        pub path: Path,
         #[serde(skip)]
         pub responder: Option<Responder<Result<GetResponse, Error>>>,
     }

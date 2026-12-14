@@ -443,7 +443,7 @@ module ietf-routing-policy {
     }
     leaf mask-length-upper {
       type uint8 {
-        range "1..128";
+        range "0..128";
       }
       must '../mask-length-upper >= ../mask-length-lower' {
         error-message "The upper bound MUST NOT be less "

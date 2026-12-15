@@ -333,8 +333,8 @@ impl GNmiService {
     ) -> Vec<proto::Update> {
         dtree
             .reference()
-            .unwrap()
-            .inclusive_siblings()
+            .into_iter()
+            .flat_map(|dnode| dnode.inclusive_siblings())
             .map(|dnode| {
                 let snode = dnode.schema();
 

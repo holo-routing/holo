@@ -119,6 +119,7 @@ impl proto::GNmi for GNmiService {
         let mut notification = vec![];
         for path in grpc_request.path {
             let path = Path::from(path);
+            let xpath = path.to_string();
 
             // Retrieve the requested data from the northbound, merging
             // configuration and state data when both are requested.
@@ -141,6 +142,19 @@ impl proto::GNmi for GNmiService {
                     dtree
                 }
             };
+
+            // Paths with no data aren't found, as required by the gNMI
+            // specification (section 3.3.4). The top of the data tree
+            // always exists.
+            if !xpath.is_empty()
+                && !dtree
+                    .find_xpath(&xpath)
+                    .is_ok_and(|mut dnodes| dnodes.next().is_some())
+            {
+                return Err(Status::not_found(format!(
+                    "No data found at path {xpath}"
+                )));
+            }
 
             // Fill-in update message.
             let models = &grpc_request.use_models;

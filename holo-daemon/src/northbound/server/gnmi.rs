@@ -17,7 +17,10 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::service::interceptor::InterceptedService;
 use tonic::{Request, Response, Status, Streaming};
 use tracing::{trace, trace_span};
-use yang5::data::{Data, DataFormat, DataPrinterFlags, DataTree};
+use yang5::data::{
+    Data, DataFormat, DataParserFlags, DataPrinterFlags, DataTree,
+    DataValidationFlags,
+};
 use yang5::schema::SchemaNodeKind;
 
 use crate::config;
@@ -183,55 +186,94 @@ impl proto::GNmi for GNmiService {
         });
 
         // Create candidate configuration.
-        let mut candidate = if !grpc_request.replace.is_empty() {
-            DataTree::new(yang_ctx)
-        } else {
-            self.get_config(Path::default()).await?
-        };
+        let mut candidate = self.get_config(Path::default()).await?;
 
         // Create oneshot channel to receive response back from the northbound.
         let (responder_tx, responder_rx) = oneshot::channel();
 
         // Paths to be deleted from the data tree.
         for entry in grpc_request.delete {
-            let mut path = "/".to_owned();
-            if let Some(prefix) = &grpc_request.prefix {
-                path.push_str(&prefix.to_string());
-            }
-            path.push_str(&entry.to_string());
+            let path = set_path(grpc_request.prefix.as_ref(), Some(&entry))?;
 
             // Edit candidate configuration.
-            candidate.remove(&path).unwrap();
+            remove_config(&mut candidate, path.as_deref())?;
         }
 
-        // Updates specifying elements to updated.
-        for entry in grpc_request.replace.into_iter().chain(grpc_request.update)
-        {
-            let mut path = "/".to_owned();
-            if let Some(prefix) = &grpc_request.prefix {
-                path.push_str(&prefix.to_string());
-            }
-            if let Some(entry) = entry.path {
-                path.push_str(&entry.to_string());
-            }
+        // Apply replacements before updates.
+        let entries = grpc_request
+            .replace
+            .into_iter()
+            .map(|entry| (entry, true))
+            .chain(grpc_request.update.into_iter().map(|entry| (entry, false)));
+        for (entry, replace) in entries {
+            let path =
+                set_path(grpc_request.prefix.as_ref(), entry.path.as_ref())?;
 
             let value = entry.val.and_then(|val| val.into_opt_string());
 
             // Edit candidate configuration.
-            let snode = yang_ctx
-                .find_path(&path)
+            let kind = path
+                .as_deref()
+                .map(|path| yang_ctx.find_path(path).map(|snode| snode.kind()))
+                .transpose()
                 .map_err(|error| Status::invalid_argument(error.to_string()))?;
             if matches!(
-                snode.kind(),
-                SchemaNodeKind::Leaf | SchemaNodeKind::LeafList
+                kind,
+                Some(SchemaNodeKind::Leaf | SchemaNodeKind::LeafList)
             ) {
-                candidate.new_path(&path, value.as_deref(), false).map_err(
-                    |error| Status::invalid_argument(error.to_string()),
-                )?;
+                // Replacing a leaf-list drops its other values.
+                if replace && kind == Some(SchemaNodeKind::LeafList) {
+                    remove_config(&mut candidate, path.as_deref())?;
+                }
+                candidate
+                    .new_path(path.as_deref().unwrap(), value.as_deref(), false)
+                    .map_err(|error| {
+                        Status::invalid_argument(error.to_string())
+                    })?;
             } else {
-                // TODO: parse subtree and merge onto candidate.
+                // Non-leaf values hold the children of the addressed node.
+                let value = value.ok_or_else(|| {
+                    Status::invalid_argument("Missing subtree value")
+                })?;
+                let object = serde_json::from_str::<
+                    serde_json::Map<String, serde_json::Value>,
+                >(&value)
+                .map_err(|error| Status::invalid_argument(error.to_string()))?;
+                if replace
+                    && object.is_empty()
+                    && kind == Some(SchemaNodeKind::List)
+                {
+                    return Err(Status::invalid_argument(
+                        "Cannot replace a list entry with an empty object",
+                    ));
+                }
+                let dtree = DataTree::parse_subtree(
+                    yang_ctx,
+                    path.as_deref(),
+                    value,
+                    DataFormat::JSON,
+                    DataParserFlags::STRICT,
+                )
+                .map_err(|error| Status::invalid_argument(error.to_string()))?;
+                if replace && kind == Some(SchemaNodeKind::List) {
+                    // Keep the list entry, so that it stays in place in a
+                    // user-ordered list.
+                    remove_list_entry_children(
+                        &mut candidate,
+                        path.as_deref().unwrap(),
+                    )?;
+                } else if replace {
+                    remove_config(&mut candidate, path.as_deref())?;
+                }
+                candidate.merge(&dtree).map_err(|error| {
+                    Status::invalid_argument(error.to_string())
+                })?;
             }
         }
+
+        candidate
+            .validate(DataValidationFlags::NO_STATE)
+            .map_err(|error| Status::invalid_argument(error.to_string()))?;
 
         // Convert and relay gNMI request to the northbound.
         let nb_request = api::client::CommitRequest {
@@ -497,6 +539,74 @@ impl proto::TypedValue {
 }
 
 // ===== global functions =====
+
+// None denotes the top of the data tree, which has no schema node.
+fn set_path(
+    prefix: Option<&proto::Path>,
+    path: Option<&proto::Path>,
+) -> Result<Option<String>, Status> {
+    let paths = prefix.into_iter().chain(path);
+
+    // A path given in the deprecated string elements would otherwise be taken
+    // as the top of the data tree.
+    #[allow(deprecated)]
+    let deprecated = paths.clone().any(|path| !path.element.is_empty());
+    if deprecated {
+        return Err(Status::invalid_argument(
+            "Unsupported deprecated path elements",
+        ));
+    }
+
+    let path = join(
+        paths
+            .map(ToString::to_string)
+            .filter(|path| !path.is_empty()),
+        "/",
+    );
+    Ok((!path.is_empty()).then(|| format!("/{path}")))
+}
+
+fn remove_config(
+    candidate: &mut DataTree<'_>,
+    path: Option<&str>,
+) -> Result<(), Status> {
+    if candidate.reference().is_none() {
+        return Ok(());
+    }
+    let paths = candidate
+        .find_xpath(path.unwrap_or("/*"))
+        .map_err(|error| Status::invalid_argument(error.to_string()))?
+        .map(|dnode| dnode.path())
+        .collect::<Vec<_>>();
+    for path in paths {
+        candidate
+            .remove(&path)
+            .map_err(|error| Status::invalid_argument(error.to_string()))?;
+    }
+    Ok(())
+}
+
+// Removes the children of a list entry other than its keys. Unlike removing
+// the entry itself, this keeps its position in a user-ordered list.
+fn remove_list_entry_children(
+    candidate: &mut DataTree<'_>,
+    path: &str,
+) -> Result<(), Status> {
+    let Ok(dnode) = candidate.find_path(path) else {
+        return Ok(());
+    };
+    let paths = dnode
+        .children()
+        .filter(|child| !child.schema().is_list_key())
+        .map(|child| child.path())
+        .collect::<Vec<_>>();
+    for path in paths {
+        candidate
+            .remove(&path)
+            .map_err(|error| Status::invalid_argument(error.to_string()))?;
+    }
+    Ok(())
+}
 
 fn get_timestamp() -> i64 {
     SystemTime::now()

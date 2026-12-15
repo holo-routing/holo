@@ -21,7 +21,7 @@ use yang5::data::{
     Data, DataFormat, DataParserFlags, DataPrinterFlags, DataTree,
     DataValidationFlags,
 };
-use yang5::schema::SchemaNodeKind;
+use yang5::schema::{DataValueType, SchemaNode, SchemaNodeKind};
 
 use crate::config;
 use crate::northbound::server::{api, grpc};
@@ -209,32 +209,46 @@ impl proto::GNmi for GNmiService {
             let path =
                 set_path(grpc_request.prefix.as_ref(), entry.path.as_ref())?;
 
-            let value = entry.val.and_then(|val| val.into_opt_string());
-
             // Edit candidate configuration.
-            let kind = path
+            let snode = path
                 .as_deref()
-                .map(|path| yang_ctx.find_path(path).map(|snode| snode.kind()))
+                .map(|path| yang_ctx.find_path(path))
                 .transpose()
                 .map_err(|error| Status::invalid_argument(error.to_string()))?;
+            let kind = snode.as_ref().map(|snode| snode.kind());
             if matches!(
                 kind,
                 Some(SchemaNodeKind::Leaf | SchemaNodeKind::LeafList)
             ) {
+                // A leaf-list value can hold several values.
+                let values = match entry.val {
+                    Some(val) => val.into_leaf_values(snode.as_ref().unwrap()),
+                    None => vec![None],
+                };
+
                 // Replacing a leaf-list drops its other values.
                 if replace && kind == Some(SchemaNodeKind::LeafList) {
                     remove_config(&mut candidate, path.as_deref())?;
                 }
-                candidate
-                    .new_path(path.as_deref().unwrap(), value.as_deref(), false)
-                    .map_err(|error| {
-                        Status::invalid_argument(error.to_string())
-                    })?;
+                for value in values {
+                    candidate
+                        .new_path(
+                            path.as_deref().unwrap(),
+                            value.as_deref(),
+                            false,
+                        )
+                        .map_err(|error| {
+                            Status::invalid_argument(error.to_string())
+                        })?;
+                }
             } else {
                 // Non-leaf values hold the children of the addressed node.
-                let value = value.ok_or_else(|| {
-                    Status::invalid_argument("Missing subtree value")
-                })?;
+                let value = entry
+                    .val
+                    .and_then(|val| val.into_opt_string())
+                    .ok_or_else(|| {
+                        Status::invalid_argument("Missing subtree value")
+                    })?;
                 let object = serde_json::from_str::<
                     serde_json::Map<String, serde_json::Value>,
                 >(&value)
@@ -535,6 +549,41 @@ impl proto::TypedValue {
                 _ => None,
             }
         })
+    }
+
+    // Returns the values to set on a leaf or leaf-list, None standing for no
+    // value. In a JSON encoding, a leaf value is a JSON scalar, so a string
+    // value arrives quoted, and a leaf-list value can be an array of them.
+    // An empty leaf, which has no value, is encoded as [null].
+    fn into_leaf_values(self, snode: &SchemaNode<'_>) -> Vec<Option<String>> {
+        use proto::typed_value::Value;
+
+        let Some(Value::JsonVal(v) | Value::JsonIetfVal(v)) = self.value else {
+            return vec![self.into_opt_string()];
+        };
+        let Ok(v) = String::from_utf8(v) else {
+            return vec![None];
+        };
+        let leaf_list = snode.kind() == SchemaNodeKind::LeafList;
+        let empty = snode
+            .leaf_type()
+            .is_some_and(|ltype| ltype.base_type() == DataValueType::Empty);
+        match serde_json::from_str(&v) {
+            Ok(serde_json::Value::String(v)) => vec![Some(v)],
+            Ok(serde_json::Value::Array(values))
+                if empty && values == [serde_json::Value::Null] =>
+            {
+                vec![None]
+            }
+            Ok(serde_json::Value::Array(values)) if leaf_list => values
+                .into_iter()
+                .map(|value| match value {
+                    serde_json::Value::String(v) => Some(v),
+                    value => Some(value.to_string()),
+                })
+                .collect(),
+            _ => vec![Some(v)],
+        }
     }
 }
 

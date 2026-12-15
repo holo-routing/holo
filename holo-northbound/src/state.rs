@@ -10,6 +10,7 @@ use std::fmt::Write;
 use holo_utils::yang::SchemaNodeExt;
 use holo_yang::YANG_CTX;
 use tokio::sync::oneshot;
+use tracing::error;
 use yang5::data::{DataNodeRef, DataTree};
 use yang5::schema::{SchemaNode, SchemaNodeKind};
 
@@ -164,7 +165,19 @@ where
 
             // Add list entry node.
             let mut dnode =
-                dnode.new_list(Some(&module), snode.name(), &keys).unwrap();
+                match dnode.new_list(Some(&module), snode.name(), &keys) {
+                    Ok(dnode) => dnode,
+                    Err(error) => {
+                        error!(
+                            path = %dnode.path(),
+                            name = %snode.name(),
+                            %keys,
+                            %error,
+                            "failed to add list entry"
+                        );
+                        continue;
+                    }
+                };
 
             // Initialize list entry.
             obj.into_data_node(&mut dnode);
@@ -380,9 +393,23 @@ where
                         continue;
                     }
 
-                    let mut child = parent_dnode
-                        .new_list(Some(&module), snode.name(), &keys)
-                        .map_err(Error::YangInvalidPath)?;
+                    let mut child = match parent_dnode.new_list(
+                        Some(&module),
+                        snode.name(),
+                        &keys,
+                    ) {
+                        Ok(child) => child,
+                        Err(error) => {
+                            error!(
+                                path = %parent_dnode.path(),
+                                name = %snode.name(),
+                                %keys,
+                                %error,
+                                "failed to add list entry"
+                            );
+                            continue;
+                        }
+                    };
 
                     if is_target || next_is_leaf {
                         obj.into_data_node(&mut child);

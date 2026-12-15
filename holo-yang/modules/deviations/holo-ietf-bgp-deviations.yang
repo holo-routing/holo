@@ -68,6 +68,50 @@ module holo-ietf-bgp-deviations {
     }
   }
 
+  deviation "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/bgp:bgp/bgp:rib/bgp:afi-safis/bgp:afi-safi/bgp:name" {
+    deviate add {
+      must 'derived-from-or-self(., "bt:ipv4-unicast")'
+         + ' or derived-from-or-self(., "bt:ipv6-unicast")' {
+        error-message
+          "Unsupported AFI-SAFI.";
+      }
+    }
+  }
+
+  deviation "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/bgp:bgp/bgp:rib/bgp:afi-safis/bgp:afi-safi/bgp:ipv4-unicast/bgp:loc-rib/bgp:routes/bgp:route/bgp:origin" {
+    deviate add {
+      must "not(derived-from-or-self(., 'rt:routing-protocol'))"
+         + " or . = 'ietf-routing:direct'"
+         + " or . = 'ietf-routing:static'"
+         + " or . = 'ietf-bgp:bgp'"
+         + " or . = 'ietf-isis:isis'"
+         + " or . = 'ietf-ospf:ospfv2'"
+         + " or . = 'ietf-ospf:ospfv3'"
+         + " or . = 'ietf-rip:ripv2'"
+         + " or . = 'ietf-rip:ripng'" {
+        error-message
+          "Invalid protocol type.";
+      }
+    }
+  }
+
+  deviation "/rt:routing/rt:control-plane-protocols/rt:control-plane-protocol/bgp:bgp/bgp:rib/bgp:afi-safis/bgp:afi-safi/bgp:ipv6-unicast/bgp:loc-rib/bgp:routes/bgp:route/bgp:origin" {
+    deviate add {
+      must "not(derived-from-or-self(., 'rt:routing-protocol'))"
+         + " or . = 'ietf-routing:direct'"
+         + " or . = 'ietf-routing:static'"
+         + " or . = 'ietf-bgp:bgp'"
+         + " or . = 'ietf-isis:isis'"
+         + " or . = 'ietf-ospf:ospfv2'"
+         + " or . = 'ietf-ospf:ospfv3'"
+         + " or . = 'ietf-rip:ripv2'"
+         + " or . = 'ietf-rip:ripng'" {
+        error-message
+          "Invalid protocol type.";
+      }
+    }
+  }
+
   /*
    * Other deviations
    */

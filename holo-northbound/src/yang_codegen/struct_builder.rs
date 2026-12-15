@@ -276,12 +276,7 @@ impl<'a> StructBuilder<'a> {
                     } else {
                         "false"
                     };
-                    emit!(
-                        w,
-                        4,
-                        "dnode.new_term(module, \"{}\", {value}, {output}).unwrap();",
-                        snode.name()
-                    )?;
+                    emit_new_term(w, 4, snode.name(), &value, output)?;
                 }
                 SchemaNodeKind::LeafList => {
                     let spec = leaf_spec(snode).unwrap();
@@ -292,12 +287,7 @@ impl<'a> StructBuilder<'a> {
                     } else {
                         "false"
                     };
-                    emit!(
-                        w,
-                        5,
-                        "dnode.new_term(module, \"{}\", {value}, {output}).unwrap();",
-                        snode.name()
-                    )?;
+                    emit_new_term(w, 5, snode.name(), &value, output)?;
                     emit!(w, 4, "}}")?;
                 }
                 _ => unreachable!(),
@@ -445,6 +435,28 @@ impl<'a> StructBuilder<'a> {
 }
 
 // ===== helper functions =====
+
+// Emits the code that adds a leaf or leaf-list entry to the data node. A
+// value that can't be added is logged and skipped.
+fn emit_new_term(
+    w: &mut CodeWriter,
+    depth: usize,
+    name: &str,
+    value: &str,
+    output: &str,
+) -> std::fmt::Result {
+    emit!(
+        w,
+        depth,
+        "if let Err(error) = dnode.new_term(module, \"{name}\", {value}, {output}) {{"
+    )?;
+    emit!(
+        w,
+        depth + 1,
+        "tracing::error!(path = %dnode.path(), %error, \"failed to add {name}\");"
+    )?;
+    emit!(w, depth, "}}")
+}
 
 // Maps an owned Rust type to its borrowed equivalent.
 fn borrowed_type(rust_type: &str) -> String {

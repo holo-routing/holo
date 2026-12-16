@@ -54,6 +54,16 @@ module holo-rpki {
             description "PEM private key matching the router certificate.";
           }
         }
+        leaf initial-retry-interval {
+          type uint16 { range "1..7200"; }
+          units "seconds";
+          default 600;
+          description
+            "Interval between failed attempts before the first successful
+             synchronization with this cache. Once synchronized, use the
+             Retry Interval received in End of Data, including on reconnect.";
+          reference "RFC 8210, Section 6";
+        }
         leaf preference {
           type uint16;
           default 100;

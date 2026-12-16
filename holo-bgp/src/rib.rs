@@ -6,7 +6,7 @@
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, btree_map, hash_map};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Instant;
@@ -137,7 +137,17 @@ pub struct LocalRoute {
     // if any.
     pub client_cluster_id: Option<Ipv4Addr>,
     pub last_modified: Instant,
-    pub nexthops: Option<Box<[IpAddr]>>,
+    pub nexthops: Option<Box<[LocalNexthop]>>,
+}
+
+// A nexthop of a Loc-RIB route, converted to a full nexthop only when the
+// route is installed, to keep the Loc-RIB small.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum LocalNexthop {
+    // Link-local address, installed on the interface shared with the peer.
+    Address { ifindex: u32, addr: Ipv6Addr },
+    // Address resolved recursively by the RIB.
+    Recursive { addr: IpAddr },
 }
 
 // A route at a single policy stage.
@@ -423,11 +433,10 @@ impl Route {
         }
     }
 
-    pub(crate) fn nexthop<A>(&self) -> IpAddr
-    where
-        A: AddressFamily,
-    {
-        A::nexthop_rx_extract(&self.attrs.base.value)
+    // Returns the address used for next-hop tracking. Link-local and
+    // unspecified addresses aren't tracked.
+    pub(crate) fn tracking_addr(&self) -> IpAddr {
+        self.attrs.base.value.nexthop.unwrap()
     }
 }
 
@@ -872,15 +881,55 @@ where
 
 // ===== helper functions =====
 
-fn compute_nexthops<A>(
+// Returns the nexthop used to install a route received from a neighbor, or
+// `None` if it has no usable nexthop.
+fn peer_nexthop(
+    attrs: &BaseAttrs,
+    origin: RouteOrigin,
+    neighbors: &Neighbors,
+) -> Option<LocalNexthop> {
+    let RouteOrigin::Neighbor { remote_addr, .. } = origin else {
+        return None;
+    };
+    let nbr = neighbors.get(&remote_addr)?;
+    let addr = attrs.nexthop?;
+
+    if let IpAddr::V6(addr) = addr {
+        // An IPv6 update can carry a link-local nexthop after the global one,
+        // or a link-local nexthop alone.
+        let lladdr = attrs
+            .ll_nexthop
+            .or_else(|| addr.is_unicast_link_local().then_some(addr));
+
+        // Use the link-local nexthop if the interface shared with the
+        // neighbor is known.
+        if let (Some(lladdr), Some(ifindex)) = (lladdr, nbr.ifindex) {
+            return Some(LocalNexthop::Address {
+                ifindex,
+                addr: lladdr,
+            });
+        }
+
+        // Without that interface, only a global nexthop is usable.
+        //
+        // Some implementations send the unspecified address in place of the
+        // global nexthop when they don't have one.
+        if addr.is_unicast_link_local() || addr.is_unspecified() {
+            return None;
+        }
+    }
+
+    // Otherwise, let the RIB resolve the nexthop recursively.
+    Some(LocalNexthop::Recursive { addr })
+}
+
+fn compute_nexthops(
     dest: &Destination,
     best_route: &BestRoute,
     selection_cfg: &RouteSelectionCfg,
     mpath_cfg: &MultipathCfg,
-) -> Option<Box<[IpAddr]>>
-where
-    A: AddressFamily,
-{
+    neighbors: &Neighbors,
+) -> Option<Box<[LocalNexthop]>> {
     // Handle locally originated routes, and routes with a special next hop,
     // which have no nexthops.
     if best_route.origin.is_local()
@@ -891,7 +940,11 @@ where
 
     // If multipath isn't enabled, return the nexthop of the best route.
     if !mpath_cfg.enabled {
-        let nexthop = A::nexthop_rx_extract(&best_route.attrs.base.value);
+        let nexthop = peer_nexthop(
+            &best_route.attrs.base.value,
+            best_route.origin,
+            neighbors,
+        )?;
         return Some([nexthop].into());
     }
 
@@ -913,11 +966,14 @@ where
                 attrs: &route.attrs,
                 igp_cost: selection.igp_cost,
             };
-            (selection.is_eligible()
-                && route.attrs.base.value.nexthop_special.is_none()
-                && route_ref.compare(&best_ref, selection_cfg, Some(mpath_cfg))
-                    == RouteCompare::MultipathEqual)
-                .then(|| route.nexthop::<A>())
+            if !selection.is_eligible()
+                || route.attrs.base.value.nexthop_special.is_some()
+                || route_ref.compare(&best_ref, selection_cfg, Some(mpath_cfg))
+                    != RouteCompare::MultipathEqual
+            {
+                return None;
+            }
+            peer_nexthop(&route.attrs.base.value, adj_in.origin, neighbors)
         })
         .collect::<Vec<_>>();
     nexthops.sort_unstable();
@@ -999,9 +1055,17 @@ where
 
         // Get interior cost to the route's nexthop.
         if !cand.origin.is_local() {
-            let nexthop = A::nexthop_rx_extract(&cand.attrs.base.value);
-            cand.selection.igp_cost =
-                nht.get(&nexthop).and_then(|nht| nht.metric);
+            cand.selection.igp_cost = match peer_nexthop(
+                &cand.attrs.base.value,
+                cand.origin,
+                neighbors,
+            ) {
+                Some(LocalNexthop::Address { .. }) => Some(0),
+                Some(LocalNexthop::Recursive { addr }) => {
+                    nht.get(&addr).and_then(|entry| entry.metric)
+                }
+                None => None,
+            };
             if cand.selection.igp_cost.is_none() {
                 cand.selection.ineligible_reason =
                     Some(RouteIneligibleReason::Unresolvable);
@@ -1066,6 +1130,7 @@ pub(crate) fn loc_rib_update<A>(
     dest: &mut Destination,
     best_route: Option<Box<BestRoute>>,
     updated_nexthops: &BTreeSet<IpAddr>,
+    neighbors: &Neighbors,
     selection_cfg: &RouteSelectionCfg,
     mpath_cfg: &MultipathCfg,
     distance_cfg: &DistanceCfg,
@@ -1081,8 +1146,13 @@ where
         }
 
         // Compute route nexthops, considering multipath configuration.
-        let nexthops =
-            compute_nexthops::<A>(dest, &best_route, selection_cfg, mpath_cfg);
+        let nexthops = compute_nexthops(
+            dest,
+            &best_route,
+            selection_cfg,
+            mpath_cfg,
+            neighbors,
+        );
 
         // Get the administrative distance of the route.
         let distance = match best_route.route_type {
@@ -1102,9 +1172,12 @@ where
             // any of its nexthops has changed.
             if !local_route.origin.is_local()
                 && let Some(nexthops) = nexthops
-                && nexthops
-                    .iter()
-                    .any(|nexthop| updated_nexthops.contains(nexthop))
+                && nexthops.iter().any(|nexthop| match nexthop {
+                    LocalNexthop::Address { .. } => false,
+                    LocalNexthop::Recursive { addr } => {
+                        updated_nexthops.contains(addr)
+                    }
+                })
             {
                 ibus::tx::route_install(ibus_tx, prefix, local_route, distance);
             }
@@ -1265,6 +1338,12 @@ pub(crate) fn nexthop_retrack<A>(
     if let Some(old_addr) = old_addr {
         nexthop_untrack(nht, &prefix, old_addr, ibus_tx);
     }
+    // Link-local and unspecified addresses aren't tracked.
+    if let IpAddr::V6(addr) = addr
+        && (addr.is_unicast_link_local() || addr.is_unspecified())
+    {
+        return;
+    }
     let nht = nht.entry(addr).or_insert_with(|| {
         ibus::tx::nexthop_track(ibus_tx, addr);
         Default::default()
@@ -1281,6 +1360,13 @@ pub(crate) fn nexthop_untrack<A>(
 ) where
     A: AddressFamily,
 {
+    // Link-local and unspecified addresses aren't tracked.
+    if let IpAddr::V6(addr) = addr
+        && (addr.is_unicast_link_local() || addr.is_unspecified())
+    {
+        return;
+    }
+
     let hash_map::Entry::Occupied(mut nht_e) = nht.entry(addr) else {
         return;
     };

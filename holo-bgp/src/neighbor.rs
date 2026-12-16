@@ -80,6 +80,8 @@ pub struct Neighbor {
     pub conn_origin: Option<ConnOrigin>,
     pub colliding: Option<CollidingConn>,
     pub shared_subnet: bool,
+    // Directly connected peer interface used to scope received IPv6 next hops.
+    pub ifindex: Option<u32>,
     pub identifier: Option<Ipv4Addr>,
     pub holdtime_nego: Option<u16>,
     pub capabilities_adv: BTreeSet<Capability>,
@@ -318,6 +320,7 @@ impl Neighbor {
             conn_origin: None,
             colliding: None,
             shared_subnet: false,
+            ifindex: None,
             identifier: None,
             holdtime_nego: None,
             capabilities_adv: Default::default(),
@@ -996,6 +999,11 @@ impl Neighbor {
 
     // Initializes the BGP session.
     fn session_init(&mut self, instance: &mut InstanceUpView<'_>) {
+        self.ifindex = self
+            .conn_info
+            .as_ref()
+            .and_then(|conn| instance.system.peer_ifindex(conn));
+
         // Compute the negotiated capabilities.
         self.capabilities_nego = self
             .capabilities_adv
@@ -1040,6 +1048,7 @@ impl Neighbor {
 
         // Release all resources.
         self.conn_info = None;
+        self.ifindex = None;
         self.conn_origin = None;
         self.colliding = None;
         self.identifier = None;
@@ -1547,7 +1556,7 @@ impl Neighbor {
             if let Some(adj_rib) = dest.adj_rib.remove(&self.index) {
                 // Update nexthop tracking.
                 if let Some((route, _)) = adj_rib.in_post() {
-                    let nexthop = route.nexthop::<A>();
+                    let nexthop = route.tracking_addr();
                     rib::nexthop_untrack(nht, &prefix, nexthop, ibus_tx);
                 }
 

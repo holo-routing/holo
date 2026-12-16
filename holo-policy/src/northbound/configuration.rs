@@ -58,6 +58,7 @@ fn apply_master(master: &mut Master, change: ConfigChange, resource: &mut Option
                     let cache = master.caches.config.get_mut(&addr).ok_or(ApplyError::EntryNotFound)?;
                     match change {
                         Preference(pref) => cache.preference = pref,
+                        InitialRetryInterval(seconds) => cache.initial_retry = std::time::Duration::from_secs(u64::from(seconds)),
                         Tls(ConfigOp::Delete) => cache.tls = None,
                         Tls(ConfigOp::Create) | TlsServerName(_) | TlsCaFile(_) | TlsCertificateFile(_) | TlsPrivateKeyFile(_) => {
                             cache.tls = Some(resource.take().ok_or(ApplyError::EntryNotFound)?.0);

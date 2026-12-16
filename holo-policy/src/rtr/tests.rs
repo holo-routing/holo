@@ -8,6 +8,25 @@ use tokio::sync::mpsc;
 
 use super::*;
 
+#[tokio::test(start_paused = true)]
+async fn initial_retry_yields_to_cache_timing() {
+    let seconds = Duration::from_secs;
+    let default = CacheConfig::default().initial_retry;
+    assert_eq!(default, seconds(600));
+    let (tx, mut rx) = watch::channel(default);
+    let start = Instant::now();
+    let change = async {
+        sleep(seconds(3)).await;
+        tx.send(seconds(10)).unwrap();
+    };
+    tokio::join!(wait_retry(&mut rx, None), change);
+    assert_eq!(start.elapsed(), seconds(10));
+    wait_retry(&mut rx, None).await;
+    assert_eq!(start.elapsed(), seconds(20));
+    wait_retry(&mut rx, Some(seconds(30))).await;
+    assert_eq!(start.elapsed(), seconds(50));
+}
+
 // Exercise the real TCP client, including serial updates, an interrupted
 // transaction and a cache reset that replaces the entire dataset.
 #[tokio::test]
@@ -15,7 +34,9 @@ async fn publish_only_complete_rtr_transactions() {
     let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = server.local_addr().unwrap();
     let (tx, mut rx) = mpsc::channel(16);
-    let _task = Task::spawn(run(addr, 1, None, tx));
+    let (_sender, initial) =
+        watch::channel(CacheConfig::default().initial_retry);
+    let _task = Task::spawn(run(addr, 1, None, initial, tx));
     let (mut socket, _) = server.accept().await.unwrap();
     let timing = Timing {
         refresh: 300,
@@ -134,7 +155,7 @@ async fn switch_caches_and_expire_the_last_complete_snapshot() {
             addr,
             CacheConfig {
                 preference: pref,
-                tls: None,
+                ..Default::default()
             },
         );
         caches.sessions.insert(
@@ -142,6 +163,7 @@ async fn switch_caches_and_expire_the_last_complete_snapshot() {
             Session {
                 tls: None,
                 generation: 1,
+                initial_retry: watch::channel(Duration::from_secs(600)).0,
                 _task: Task::spawn(std::future::pending()),
                 timer: None,
                 connected: false,
@@ -325,8 +347,8 @@ mod mutual_tls {
         caches.config.insert(
             addr,
             CacheConfig {
-                preference: 100,
                 tls: Some(files.load().unwrap()),
+                ..Default::default()
             },
         );
         caches.configure(&tx, &bus);

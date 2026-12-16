@@ -18,6 +18,7 @@ use rpki::rtr::state::State;
 use tls::TlsClient;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::Sender;
+use tokio::sync::watch;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 use tokio_rustls::client::TlsStream;
 use tokio_util::either::Either;
@@ -29,6 +30,7 @@ pub(crate) mod tls;
 #[derive(Debug)]
 pub(crate) struct CacheConfig {
     pub preference: u16,
+    pub initial_retry: Duration,
     pub tls: Option<Arc<TlsClient>>,
 }
 
@@ -36,6 +38,9 @@ impl Default for CacheConfig {
     fn default() -> Self {
         Self {
             preference: 100,
+            initial_retry: Duration::from_secs(u64::from(
+                Timing::default().retry,
+            )),
             tls: None,
         }
     }
@@ -65,6 +70,7 @@ pub struct Snapshot {
 struct Session {
     tls: Option<Arc<TlsClient>>,
     generation: u64,
+    initial_retry: watch::Sender<Duration>,
     _task: Task<()>,
     timer: Option<Task<()>>,
     snapshot: Option<Snapshot>,
@@ -89,6 +95,12 @@ impl Caches {
         for (&addr, config) in &self.config {
             let mut retained = None;
             if let Some(session) = self.sessions.get(&addr) {
+                // Updating the bootstrap timer must not reset a live cache.
+                session.initial_retry.send_if_modified(|retry| {
+                    let changed = *retry != config.initial_retry;
+                    *retry = config.initial_retry;
+                    changed
+                });
                 match (&session.tls, &config.tls) {
                     (None, None) => continue,
                     (Some(old), Some(new)) if Arc::ptr_eq(old, new) => continue,
@@ -107,13 +119,7 @@ impl Caches {
             self.generation += 1;
             self.sessions.insert(
                 addr,
-                Session::start(
-                    addr,
-                    self.generation,
-                    config.tls.clone(),
-                    retained,
-                    events,
-                ),
+                Session::start(addr, self.generation, config, retained, events),
             );
         }
         self.select(ibus);
@@ -235,19 +241,22 @@ impl Session {
     fn start(
         addr: SocketAddr,
         generation: u64,
-        tls: Option<Arc<TlsClient>>,
+        config: &CacheConfig,
         snapshot: Option<Snapshot>,
         events: &Sender<EventMsg>,
     ) -> Self {
+        let (initial_retry, retry_rx) = watch::channel(config.initial_retry);
         Self {
             generation,
+            initial_retry,
             _task: Task::spawn(run(
                 addr,
                 generation,
-                tls.clone(),
+                config.tls.clone(),
+                retry_rx,
                 events.clone(),
             )),
-            tls,
+            tls: config.tls.clone(),
             timer: snapshot
                 .as_ref()
                 .map(|s| s.expiry_timer(addr, generation, events)),
@@ -374,13 +383,33 @@ async fn connect(
     }
 }
 
+// Anchor live configuration changes to the failure, not the edit time.
+async fn wait_retry(
+    initial: &mut watch::Receiver<Duration>,
+    negotiated: Option<Duration>,
+) {
+    if let Some(interval) = negotiated {
+        sleep(interval).await;
+        return;
+    }
+    let failed = Instant::now();
+    loop {
+        let deadline = failed + *initial.borrow_and_update();
+        if !matches!(timeout_at(deadline, initial.changed()).await, Ok(Ok(())))
+        {
+            return;
+        }
+    }
+}
+
 async fn run(
     addr: SocketAddr,
     generation: u64,
     tls: Option<Arc<TlsClient>>,
+    mut initial: watch::Receiver<Duration>,
     tx: Sender<EventMsg>,
 ) {
-    let mut retry = Duration::from_secs(u64::from(Timing::default().retry));
+    let mut retry = None;
     loop {
         let stream = match timeout(
             Duration::from_secs(10),
@@ -392,7 +421,7 @@ async fn run(
             Ok(stream) => stream,
             Err(error) => {
                 tracing::warn!(%addr, %error, "RTR connection failed");
-                sleep(retry).await;
+                wait_retry(&mut initial, retry).await;
                 continue;
             }
         };
@@ -441,7 +470,7 @@ async fn run(
             }
             let target = client.target();
             let expire = target.timing.expire;
-            retry = Duration::from_secs(u64::from(target.timing.retry));
+            retry = Some(Duration::from_secs(u64::from(target.timing.retry)));
             deadline = received_at + Duration::from_secs(u64::from(expire));
             let snapshot = Snapshot {
                 delta,
@@ -471,7 +500,7 @@ async fn run(
         {
             return;
         }
-        sleep(retry).await;
+        wait_retry(&mut initial, retry).await;
     }
 }
 

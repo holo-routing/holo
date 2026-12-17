@@ -1225,7 +1225,6 @@ impl MpReachNlri {
             }
             Afi::Ipv6 => {
                 let mut prefixes = Vec::new();
-                let mut ll_nexthop = None;
 
                 // Parse nexthops(s).
                 let nexthop_len = buf.try_get_u8()? as usize;
@@ -1236,9 +1235,13 @@ impl MpReachNlri {
                     return Err(AttrError::Reset);
                 }
                 let nexthop = buf.try_get_ipv6()?;
-                if nexthop_len == Ipv6Addr::LENGTH * 2 {
-                    ll_nexthop = Some(buf.try_get_ipv6()?);
-                }
+                let ll_nexthop = if nexthop_len == Ipv6Addr::LENGTH * 2 {
+                    let addr = buf.try_get_ipv6()?;
+                    // Ignore the second nexthop if it isn't link-local.
+                    addr.is_unicast_link_local().then_some(addr)
+                } else {
+                    None
+                };
 
                 // Parse prefixes.
                 let _reserved = buf.try_get_u8()?;

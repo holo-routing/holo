@@ -608,6 +608,13 @@ fn apply_neighbor(instance: &mut Instance, nbr_addr: IpAddr, change: NeighborCha
                 }
                 NeighborEntryChange::TransportPassiveMode(passive_mode) => {
                     nbr.config.transport.passive_mode = passive_mode;
+
+                    // Passive mode only matters while a connection is being
+                    // opened, so sessions past that point are kept.
+                    if nbr.state < fsm::State::OpenSent {
+                        let msg = NotificationMsg::new(ErrorCode::Cease, CeaseSubcode::OtherConfigurationChange);
+                        event_queue.insert(Event::NeighborReset(nbr.remote_addr, msg));
+                    }
                 }
                 NeighborEntryChange::TransportTtlSecurity(ttl_security) => {
                     nbr.config.transport.ttl_security = Some(ttl_security);

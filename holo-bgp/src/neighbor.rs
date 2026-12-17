@@ -508,12 +508,12 @@ impl Neighbor {
             fsm::State::Idle => match event {
                 fsm::Event::Start
                 | fsm::Event::Timer(fsm::Timer::AutoStart) => {
-                    self.connect_retry_start(
-                        &instance.tx.protocol_input.nbr_timer,
-                    );
                     if self.config.transport.passive_mode {
                         Some(fsm::State::Active)
                     } else {
+                        self.connect_retry_start(
+                            &instance.tx.protocol_input.nbr_timer,
+                        );
                         self.connect(&instance.tx.protocol_input.tcp_connect);
                         Some(fsm::State::Connect)
                     }
@@ -607,9 +607,11 @@ impl Neighbor {
                 }
                 fsm::Event::ConnFail => {
                     self.session_close(rib, instance.tx, None);
-                    self.connect_retry_start(
-                        &instance.tx.protocol_input.nbr_timer,
-                    );
+                    if !self.config.transport.passive_mode {
+                        self.connect_retry_start(
+                            &instance.tx.protocol_input.nbr_timer,
+                        );
+                    }
                     Some(fsm::State::Active)
                 }
                 fsm::Event::RcvdError(error) => {

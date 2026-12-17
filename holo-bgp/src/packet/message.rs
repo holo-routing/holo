@@ -365,15 +365,15 @@ impl Message {
             return Err(MessageHeaderError::BadMessageType(msg_type));
         };
 
-        // Parse message body.
-        let min_msg_len = match msg_etype {
-            MessageType::Open => OpenMsg::MIN_LEN,
-            MessageType::Update => UpdateMsg::MIN_LEN,
-            MessageType::Notification => NotificationMsg::MIN_LEN,
-            MessageType::Keepalive => KeepaliveMsg::LEN,
-            MessageType::RouteRefresh => RouteRefreshMsg::LEN,
+        // Validate the message length against the message type.
+        let valid_len = match msg_etype {
+            MessageType::Open => msg_len >= OpenMsg::MIN_LEN,
+            MessageType::Update => msg_len >= UpdateMsg::MIN_LEN,
+            MessageType::Notification => msg_len >= NotificationMsg::MIN_LEN,
+            MessageType::Keepalive => msg_len == KeepaliveMsg::LEN,
+            MessageType::RouteRefresh => msg_len >= RouteRefreshMsg::LEN,
         };
-        if msg_len < min_msg_len {
+        if !valid_len {
             return Err(MessageHeaderError::BadMessageLength(msg_len));
         }
 

@@ -37,6 +37,7 @@ pub enum Resource {}
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Event {
     InstanceUpdate,
+    GlobalAsnUpdate,
     NeighborUpdate(IpAddr),
     NeighborDelete(IpAddr),
     NeighborReset(IpAddr, NotificationMsg),
@@ -265,6 +266,7 @@ fn apply_instance(instance: &mut Instance, change: ConfigChange, event_queue: &m
         ConfigChange::GlobalAs(asn) => {
             instance.config.asn = asn;
             event_queue.insert(Event::InstanceUpdate);
+            event_queue.insert(Event::GlobalAsnUpdate);
         }
         ConfigChange::GlobalIdentifier(identifier) => {
             instance.config.identifier = identifier;
@@ -863,6 +865,22 @@ fn apply_neighbor_trace_options(nbr: &mut Neighbor, trace_opt: NeighborTraceOpti
 fn process_event(instance: &mut Instance, event: Event) {
     match event {
         Event::InstanceUpdate => instance.update(),
+        Event::GlobalAsnUpdate => {
+            // Update the peer types, as the local AS decides which neighbors
+            // are internal peers.
+            let asn = instance.config.asn;
+            for nbr in instance.neighbors.values_mut() {
+                nbr.peer_type = if asn == nbr.config.peer_as { PeerType::Internal } else { PeerType::External };
+            }
+
+            // Reset all sessions for the change to take effect.
+            if let Some((mut instance, neighbors)) = instance.as_up() {
+                for nbr in neighbors.values_mut() {
+                    let msg = NotificationMsg::new(ErrorCode::Cease, CeaseSubcode::OtherConfigurationChange);
+                    nbr.fsm_event(&mut instance, fsm::Event::Stop(Some(msg)));
+                }
+            }
+        }
         Event::NeighborUpdate(nbr_addr) => {
             let Some((mut instance, neighbors)) = instance.as_up() else {
                 return;

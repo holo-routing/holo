@@ -382,25 +382,34 @@ impl Message {
 
     // Parses the given buffer to determine if it contains a complete BGP
     // message, and returns the length of the message if successful.
-    pub fn get_message_len(data: &[u8]) -> Option<usize> {
+    //
+    // Returns an error if the message length is out of the valid range.
+    pub fn get_message_len(
+        data: &[u8],
+    ) -> Result<Option<usize>, MessageHeaderError> {
         // Validate that the buffer contains sufficient space for at least the
         // message header.
         let buf_size = data.len();
         if buf_size < Self::MIN_LEN as usize {
-            return None;
+            return Ok(None);
         }
 
-        // Ensure the buffer is big enough to hold the entire message.
+        // Validate the message length.
         let msg_len = u16::from_be_bytes([
             data[Self::MSG_LEN_POS.start],
             data[Self::MSG_LEN_POS.end - 1],
         ]);
-        if msg_len < Self::MIN_LEN || msg_len as usize > buf_size {
-            return None;
+        if msg_len < Self::MIN_LEN || msg_len > Self::MAX_LEN {
+            return Err(MessageHeaderError::BadMessageLength(msg_len));
+        }
+
+        // Check whether the buffer holds the entire message.
+        if msg_len as usize > buf_size {
+            return Ok(None);
         }
 
         // Return the message size.
-        Some(msg_len as usize)
+        Ok(Some(msg_len as usize))
     }
 }
 

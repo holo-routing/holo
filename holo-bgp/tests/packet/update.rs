@@ -186,7 +186,7 @@ fn test_decode_malformed_updates() {
             0x00, 0x00, 0x14, 0x9f, 0x49, 0x00, 0x00,
         ],
     ] {
-        if let Some(msg_size) = Message::get_message_len(bytes) {
+        if let Ok(Some(msg_size)) = Message::get_message_len(bytes) {
             let _ = Message::decode(&bytes[0..msg_size], &cxt);
         }
     }
@@ -224,6 +224,7 @@ fn test_encode_mp_unreach_only_update() {
         capabilities: [NegotiatedCapability::FourOctetAsNumber].into(),
     };
     let msg_size = Message::get_message_len(&bytes)
+        .unwrap()
         .expect("Buffer doesn't contain a full BGP message");
     let decoded = Message::decode(&bytes[0..msg_size], &decode_cxt).unwrap();
     assert_eq!(decoded, msg);

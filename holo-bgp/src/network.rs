@@ -393,7 +393,24 @@ where
             }
 
             // Decode message(s).
-            while let Some(msg_size) = Message::get_message_len(&data) {
+            loop {
+                let msg_size = match Message::get_message_len(&data) {
+                    Ok(Some(msg_size)) => msg_size,
+                    Ok(None) => break,
+                    Err(error) => {
+                        // Upon receiving an invalid message length, stop
+                        // reading and let the connection be closed, as
+                        // specified by RFC 4271 Section 6.
+                        let msg = NbrRxMsg {
+                            nbr_addr,
+                            conn_info: Some(conn_info),
+                            msg: Err(NbrRxError::MsgDecodeError(error.into())),
+                        };
+                        nbr_msg_rxp.send(msg).await?;
+                        return Ok(());
+                    }
+                };
+
                 let msg = Message::decode(&data[0..msg_size], &cxt)
                     .map_err(NbrRxError::MsgDecodeError);
                 data.try_advance(msg_size).unwrap();

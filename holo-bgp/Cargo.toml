@@ -40,6 +40,7 @@ tokio-rustls = { version = "0.26.6", features = ["logging", "aws_lc_rs"], defaul
 libc.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 const-addrs.workspace = true
 yang5 = { workspace = true, features = ["bundled"] }
 

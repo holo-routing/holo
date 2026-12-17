@@ -11,7 +11,7 @@ use holo_yang::{ToYang, TryFromYang};
 use num_traits::FromPrimitive;
 
 use crate::neighbor::{PeerType, fsm};
-use crate::northbound::configuration::{ClusterId, InstanceTraceOption, NeighborTraceOption, PrivateAsRemove};
+use crate::northbound::configuration::{ClusterId, InstanceTraceOption, NeighborTraceOption, PrefixLimitIdleTime, PrivateAsRemove};
 use crate::packet::attribute::AsPathSegmentType;
 use crate::packet::iana::{CapabilityCode, CeaseSubcode, ErrorCode, FsmErrorSubcode, MessageHeaderErrorSubcode, OpenMessageErrorSubcode, RouteRefreshErrorSubcode, Safi, UpdateMessageErrorSubcode};
 use crate::packet::message::{AddPathMode, NotificationMsg};
@@ -278,6 +278,15 @@ impl TryFromYang for NeighborTraceOption {
             "packets-keepalive" => Some(NeighborTraceOption::PacketsKeepalive),
             "packets-refresh" => Some(NeighborTraceOption::PacketsRefresh),
             _ => None,
+        }
+    }
+}
+
+impl TryFromYang for PrefixLimitIdleTime {
+    fn try_from_yang(value: &str) -> Option<Self> {
+        match value {
+            "forever" => Some(Self::Forever),
+            value => value.parse().ok().map(Self::Seconds),
         }
     }
 }

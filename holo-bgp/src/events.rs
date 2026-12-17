@@ -30,12 +30,16 @@ use crate::packet::message::{
     RouteRefreshMsg, UpdateMsg,
 };
 use crate::policy::{POLICY_APPLY_BATCH_SIZE_MAX, RoutePolicyInfo};
+use crate::prefix_limit::PrefixLimitExceeded;
 use crate::rib::{
     AttrSetsCxt, BestRoute, Redistribute, Rib, Route, RouteOrigin,
     RoutingTable, SelectionState,
 };
 use crate::tasks::messages::output::PolicyApplyMsg;
 use crate::{network, rib};
+
+#[cfg(test)]
+mod prefix_limit_tests;
 
 // ===== TCP connection request =====
 
@@ -49,6 +53,10 @@ pub(crate) fn process_tcp_accept(
     let Some(nbr) = neighbors.get_mut(&conn_info.remote_addr) else {
         return Ok(());
     };
+
+    if nbr.prefix_limit_idle {
+        return Ok(());
+    }
 
     // Initialize the accepted stream.
     network::accepted_stream_init(
@@ -305,89 +313,25 @@ fn process_nbr_update(
     nbr: &mut Neighbor,
     msg: UpdateMsg,
 ) -> Result<(), Error> {
+    if let Err(exceeded) = process_nbr_update_routes(instance, nbr, msg) {
+        nbr.stop_prefix_limit(instance, exceeded);
+    } else {
+        instance.state.schedule_decision_process(instance.tx);
+    }
+    Ok(())
+}
+
+fn process_nbr_update_routes(
+    instance: &mut InstanceUpView<'_>,
+    nbr: &mut Neighbor,
+    msg: UpdateMsg,
+) -> Result<(), PrefixLimitExceeded> {
     let rib = &mut instance.state.rib;
     let ibus_tx = &instance.tx.ibus;
 
-    // Process IPv4 reachable NLRIs.
+    // Apply withdrawals first so replacements in one UPDATE do not briefly
+    // exceed the configured maximum.
     //
-    // Use nexthop from the NEXTHOP attribute.
-    if let Some(reach) = msg.reach {
-        if let Some(attrs) = &msg.attrs {
-            let mut attrs = attrs.clone();
-            attrs.base.nexthop = Some(reach.nexthop.into());
-            process_nbr_reach_prefixes::<Ipv4Unicast>(
-                nbr,
-                rib,
-                reach.prefixes,
-                attrs,
-                instance.config.asn,
-                instance.shared,
-                &instance.state.policy_apply_tasks,
-            );
-        } else {
-            // Treat as withdraw.
-            process_nbr_unreach_prefixes::<Ipv4Unicast>(
-                nbr,
-                rib,
-                reach.prefixes,
-                ibus_tx,
-            );
-        }
-    }
-
-    // Process multiprotocol reachable NLRIs.
-    //
-    // Use nexthop(s) from the MP_REACH_NLRI attribute.
-    if let Some(mp_reach) = msg.mp_reach {
-        if let Some(mut attrs) = msg.attrs {
-            match mp_reach {
-                MpReachNlri::Ipv4Unicast { prefixes, nexthop } => {
-                    attrs.base.nexthop = Some(nexthop.into());
-                    process_nbr_reach_prefixes::<Ipv4Unicast>(
-                        nbr,
-                        rib,
-                        prefixes,
-                        attrs,
-                        instance.config.asn,
-                        instance.shared,
-                        &instance.state.policy_apply_tasks,
-                    );
-                }
-                MpReachNlri::Ipv6Unicast {
-                    prefixes,
-                    nexthop,
-                    ll_nexthop,
-                } => {
-                    attrs.base.nexthop = Some(nexthop.into());
-                    attrs.base.ll_nexthop = ll_nexthop;
-                    process_nbr_reach_prefixes::<Ipv6Unicast>(
-                        nbr,
-                        rib,
-                        prefixes,
-                        attrs,
-                        instance.config.asn,
-                        instance.shared,
-                        &instance.state.policy_apply_tasks,
-                    );
-                }
-            }
-        } else {
-            // Treat as withdraw.
-            match mp_reach {
-                MpReachNlri::Ipv4Unicast { prefixes, .. } => {
-                    process_nbr_unreach_prefixes::<Ipv4Unicast>(
-                        nbr, rib, prefixes, ibus_tx,
-                    );
-                }
-                MpReachNlri::Ipv6Unicast { prefixes, .. } => {
-                    process_nbr_unreach_prefixes::<Ipv6Unicast>(
-                        nbr, rib, prefixes, ibus_tx,
-                    );
-                }
-            }
-        }
-    }
-
     // Process IPv4 unreachable NLRIs.
     if let Some(unreach) = msg.unreach {
         process_nbr_unreach_prefixes::<Ipv4Unicast>(
@@ -414,26 +358,106 @@ fn process_nbr_update(
         }
     }
 
-    // Schedule the BGP Decision Process.
-    instance.state.schedule_decision_process(instance.tx);
+    nbr.check_prefix_limits(instance.config, rib)?;
+
+    // Process IPv4 reachable NLRIs.
+    //
+    // Use nexthop from the NEXTHOP attribute.
+    if let Some(reach) = msg.reach {
+        if let Some(attrs) = &msg.attrs {
+            let mut attrs = attrs.clone();
+            attrs.base.nexthop = Some(reach.nexthop.into());
+            process_nbr_reach_prefixes::<Ipv4Unicast>(
+                nbr,
+                rib,
+                reach.prefixes,
+                attrs,
+                instance.config,
+                instance.shared,
+                &instance.state.policy_apply_tasks,
+            )?;
+        } else {
+            // Treat as withdraw.
+            process_nbr_unreach_prefixes::<Ipv4Unicast>(
+                nbr,
+                rib,
+                reach.prefixes,
+                ibus_tx,
+            );
+        }
+    }
+
+    // Process multiprotocol reachable NLRIs.
+    //
+    // Use nexthop(s) from the MP_REACH_NLRI attribute.
+    if let Some(mp_reach) = msg.mp_reach {
+        if let Some(mut attrs) = msg.attrs {
+            match mp_reach {
+                MpReachNlri::Ipv4Unicast { prefixes, nexthop } => {
+                    attrs.base.nexthop = Some(nexthop.into());
+                    process_nbr_reach_prefixes::<Ipv4Unicast>(
+                        nbr,
+                        rib,
+                        prefixes,
+                        attrs,
+                        instance.config,
+                        instance.shared,
+                        &instance.state.policy_apply_tasks,
+                    )?;
+                }
+                MpReachNlri::Ipv6Unicast {
+                    prefixes,
+                    nexthop,
+                    ll_nexthop,
+                } => {
+                    attrs.base.nexthop = Some(nexthop.into());
+                    attrs.base.ll_nexthop = ll_nexthop;
+                    process_nbr_reach_prefixes::<Ipv6Unicast>(
+                        nbr,
+                        rib,
+                        prefixes,
+                        attrs,
+                        instance.config,
+                        instance.shared,
+                        &instance.state.policy_apply_tasks,
+                    )?;
+                }
+            }
+        } else {
+            // Treat as withdraw.
+            match mp_reach {
+                MpReachNlri::Ipv4Unicast { prefixes, .. } => {
+                    process_nbr_unreach_prefixes::<Ipv4Unicast>(
+                        nbr, rib, prefixes, ibus_tx,
+                    );
+                }
+                MpReachNlri::Ipv6Unicast { prefixes, .. } => {
+                    process_nbr_unreach_prefixes::<Ipv6Unicast>(
+                        nbr, rib, prefixes, ibus_tx,
+                    );
+                }
+            }
+        }
+    }
 
     Ok(())
 }
 
 fn process_nbr_reach_prefixes<A>(
-    nbr: &Neighbor,
+    nbr: &mut Neighbor,
     rib: &mut Rib,
     nlri_prefixes: Vec<A::IpNetwork>,
     mut attrs: Attrs,
-    local_asn: u32,
+    config: &crate::northbound::configuration::InstanceCfg,
     shared: &InstanceShared,
     policy_apply_tasks: &PolicyApplyTasks,
-) where
+) -> Result<(), PrefixLimitExceeded>
+where
     A: AddressFamily,
 {
     // Check if the address-family is enabled for this session.
     if !nbr.is_af_enabled(A::AFI, A::SAFI) {
-        return;
+        return Ok(());
     }
 
     // Initialize route origin and type.
@@ -449,19 +473,20 @@ fn process_nbr_reach_prefixes<A>(
     if nbr.config.as_path_options.replace_peer_as {
         // Replace occurrences of the peer's AS in the AS_PATH with the local
         // autonomous system number.
-        attrs.base.as_path.replace(nbr.config.peer_as, local_asn);
+        attrs.base.as_path.replace(nbr.config.peer_as, config.asn);
     }
 
     // Update pre-policy Adj-RIB-In routes.
-    let table = A::table(&mut rib.tables);
     let route_attrs = rib.attr_sets.get_route_attr_sets(&attrs);
-    let counters = table.prefix_counters.entry(nbr.index).or_default();
     let now = Instant::now();
     for prefix in &nlri_prefixes {
+        let table = A::table(&mut rib.tables);
+        let counters = table.prefix_counters.entry(nbr.index).or_default();
         let dest = table.prefixes.entry(*prefix).or_default();
         let adj_rib = dest.adj_rib.entry(nbr.index).or_default();
         let route = Route::new(route_attrs.clone(), now);
         adj_rib.update_in_pre(origin, route_type, route, counters);
+        nbr.check_prefix_limits(config, rib)?;
     }
 
     // Get policy configuration for the address family.
@@ -489,6 +514,7 @@ fn process_nbr_reach_prefixes<A>(
         default_policy: apply_policy_cfg.default_import_policy,
     };
     policy_apply_tasks.enqueue(msg);
+    Ok(())
 }
 
 fn process_nbr_unreach_prefixes<A>(

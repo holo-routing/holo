@@ -546,7 +546,7 @@ where
 pub(crate) fn nbr_timer(
     nbr: &Neighbor,
     timer: fsm::Timer,
-    seconds: u16,
+    seconds: u32,
     nbr_timerp: &Sender<messages::input::NbrTimerMsg>,
 ) -> TimeoutTask {
     #[cfg(not(feature = "testing"))]

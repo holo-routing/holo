@@ -213,14 +213,14 @@ pub(crate) fn process_nbr_msg(
                     }
                 }
                 Message::Notification(msg) => {
+                    // Keep track of the last received notification.
+                    nbr.notification_rcvd = Some((Utc::now(), msg.clone()));
                     if nbr.colliding.is_some() {
                         nbr.colliding_promote(instance);
                     } else {
-                        let event = fsm::Event::RcvdNotif(msg.clone());
+                        let event = fsm::Event::RcvdNotif(msg);
                         nbr.fsm_event(instance, event);
                     }
-                    // Keep track of the last received notification.
-                    nbr.notification_rcvd = Some((Utc::now(), msg));
                 }
                 Message::Keepalive(_) => {
                     nbr.fsm_event(instance, fsm::Event::RcvdKalive);

@@ -36,7 +36,7 @@ use crate::tasks::messages::input::{
 };
 use crate::tasks::messages::output::PolicyApplyMsg;
 use crate::tasks::messages::{ProtocolInputMsg, ProtocolOutputMsg};
-use crate::{events, ibus, network, tasks};
+use crate::{events, ibus, network, rib, tasks};
 
 #[derive(Debug)]
 pub struct Instance {
@@ -251,6 +251,12 @@ impl Instance {
             let msg = NotificationMsg::new(error_code, error_subcode);
             nbr.fsm_event(&mut instance, fsm::Event::Stop(Some(msg)));
         }
+
+        // Uninstall routes from the global RIB, as the Loc-RIB is dropped with
+        // the instance state.
+        let tables = &instance.state.rib.tables;
+        rib::loc_rib_uninstall(&tables.ipv4_unicast, &instance.tx.ibus);
+        rib::loc_rib_uninstall(&tables.ipv6_unicast, &instance.tx.ibus);
 
         // Clear instance state.
         self.state = None;

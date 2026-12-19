@@ -1227,6 +1227,22 @@ where
     true
 }
 
+// Uninstalls all Loc-RIB routes from the global RIB.
+pub(crate) fn loc_rib_uninstall<A>(
+    table: &RoutingTable<A>,
+    ibus_tx: &IbusChannelsTx,
+) where
+    A: AddressFamily,
+{
+    for (prefix, dest) in table.prefixes.iter() {
+        if let Some(local_route) = &dest.local
+            && !local_route.origin.is_local()
+        {
+            ibus::tx::route_uninstall(ibus_tx, prefix);
+        }
+    }
+}
+
 // Updates route attributes before they are added to the neighbor's pre-policy
 // Adj-RIB-Out. Export policies operate on the result of these updates and may
 // overwrite any of them.

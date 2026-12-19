@@ -567,14 +567,15 @@ impl TryFromYang for RouteLevel {
 // ===== impl MatchSetType =====
 
 impl MatchSetType {
-    pub fn compare<T>(&self, a: &BTreeSet<T>, b: &BTreeSet<T>) -> bool
+    // Matches the route's values against the defined set.
+    pub fn compare<T>(&self, set: &BTreeSet<T>, values: &BTreeSet<T>) -> bool
     where
         T: Eq + Ord + PartialEq + PartialOrd,
     {
         match self {
-            MatchSetType::Any => !a.is_disjoint(b),
-            MatchSetType::All => a.is_superset(b),
-            MatchSetType::Invert => a.is_disjoint(b),
+            MatchSetType::Any => !set.is_disjoint(values),
+            MatchSetType::All => values.is_superset(set),
+            MatchSetType::Invert => set.is_disjoint(values),
         }
     }
 }
@@ -593,13 +594,14 @@ impl TryFromYang for MatchSetType {
 // ===== impl MatchSetRestrictedType =====
 
 impl MatchSetRestrictedType {
-    pub fn compare<T>(&self, a: &BTreeSet<T>, b: &T) -> bool
+    // Matches the route's value against the defined set.
+    pub fn compare<T>(&self, set: &BTreeSet<T>, value: &T) -> bool
     where
         T: Eq + Ord + PartialEq + PartialOrd,
     {
         match self {
-            MatchSetRestrictedType::Any => a.contains(b),
-            MatchSetRestrictedType::Invert => !a.contains(b),
+            MatchSetRestrictedType::Any => set.contains(value),
+            MatchSetRestrictedType::Invert => !set.contains(value),
         }
     }
 }
@@ -1005,5 +1007,54 @@ mod tests {
         assert!(set.matches(&net!("192.0.2.64/27")));
         assert!(set.matches(&net!("192.0.2.255/32")));
         assert!(!set.matches(&net!("198.51.100.0/24")));
+    }
+
+    #[test]
+    fn any_requires_a_member_of_the_set() {
+        let set = BTreeSet::from([1, 2]);
+        assert!(MatchSetType::Any.compare(&set, &BTreeSet::from([1, 2])));
+        assert!(MatchSetType::Any.compare(&set, &BTreeSet::from([1, 3])));
+        assert!(!MatchSetType::Any.compare(&set, &BTreeSet::from([3])));
+        assert!(!MatchSetType::Any.compare(&set, &BTreeSet::new()));
+    }
+
+    #[test]
+    fn all_requires_every_member_of_the_set() {
+        let set = BTreeSet::from([1, 2]);
+        assert!(MatchSetType::All.compare(&set, &BTreeSet::from([1, 2])));
+        assert!(MatchSetType::All.compare(&set, &BTreeSet::from([1, 2, 3])));
+        assert!(!MatchSetType::All.compare(&set, &BTreeSet::from([1])));
+        assert!(!MatchSetType::All.compare(&set, &BTreeSet::from([1, 3])));
+        assert!(!MatchSetType::All.compare(&set, &BTreeSet::new()));
+    }
+
+    #[test]
+    fn invert_requires_no_member_of_the_set() {
+        let set = BTreeSet::from([1, 2]);
+        assert!(MatchSetType::Invert.compare(&set, &BTreeSet::from([3])));
+        assert!(MatchSetType::Invert.compare(&set, &BTreeSet::new()));
+        assert!(!MatchSetType::Invert.compare(&set, &BTreeSet::from([1, 3])));
+        assert!(!MatchSetType::Invert.compare(&set, &BTreeSet::from([1, 2])));
+    }
+
+    #[test]
+    fn restricted_options_check_if_the_value_is_in_the_set() {
+        let set = BTreeSet::from([1, 2]);
+        assert!(MatchSetRestrictedType::Any.compare(&set, &1));
+        assert!(!MatchSetRestrictedType::Any.compare(&set, &3));
+        assert!(MatchSetRestrictedType::Invert.compare(&set, &3));
+        assert!(!MatchSetRestrictedType::Invert.compare(&set, &1));
+    }
+
+    #[test]
+    fn empty_set_matches_all_and_invert() {
+        // A route has all the members of an empty set, and none of them.
+        let set = BTreeSet::new();
+        let values = BTreeSet::from([1]);
+        assert!(!MatchSetType::Any.compare(&set, &values));
+        assert!(MatchSetType::All.compare(&set, &values));
+        assert!(MatchSetType::Invert.compare(&set, &values));
+        assert!(!MatchSetRestrictedType::Any.compare(&set, &1));
+        assert!(MatchSetRestrictedType::Invert.compare(&set, &1));
     }
 }

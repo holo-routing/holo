@@ -14,7 +14,7 @@ use holo_utils::bgp::{AfiSafi, RouteType};
 use holo_utils::ip::{IpAddrKind, IpNetworkKind};
 use holo_utils::policy::{
     BgpNexthop, BgpPolicyAction, BgpPolicyCondition, BgpSetCommMethod,
-    BgpSetCommOptions, BgpSetMed, DefaultPolicyType, MatchSets,
+    BgpSetCommOptions, BgpSetMed, DefaultPolicyType, MatchSetType, MatchSets,
     MetricModification, Policy, PolicyAction, PolicyCondition, PolicyResult,
     PolicyType,
 };
@@ -317,9 +317,11 @@ fn process_stmt_condition(
                 }
                 // "community-count"
                 BgpPolicyCondition::CommCount { value, op } => {
-                    attrs.comm.as_ref().is_some_and(|comm| {
-                        op.compare(value, &(comm.0.len() as u32))
-                    })
+                    let count = attrs
+                        .comm
+                        .as_ref()
+                        .map_or(0, |comm| comm.0.len() as u32);
+                    op.compare(value, &count)
                 }
                 // "as-path-length"
                 BgpPolicyCondition::AsPathLen { value, op } => {
@@ -327,33 +329,23 @@ fn process_stmt_condition(
                 }
                 // "match-community-set"
                 BgpPolicyCondition::MatchCommSet { value, match_type } => {
-                    attrs.comm.as_ref().is_some_and(|comm| {
-                        let set = match_sets.bgp.comms.get(value).unwrap();
-                        match_type.compare(set, &comm.0)
-                    })
+                    let set = match_sets.bgp.comms.get(value).unwrap();
+                    match_comm_set(*match_type, set, &attrs.comm)
                 }
                 // "match-ext-community-set"
                 BgpPolicyCondition::MatchExtCommSet { value, match_type } => {
-                    attrs.ext_comm.as_ref().is_some_and(|ext_comm| {
-                        let set = match_sets.bgp.ext_comms.get(value).unwrap();
-                        match_type.compare(set, &ext_comm.0)
-                    })
+                    let set = match_sets.bgp.ext_comms.get(value).unwrap();
+                    match_comm_set(*match_type, set, &attrs.ext_comm)
                 }
                 // "match-ipv6-ext-community-set"
                 BgpPolicyCondition::MatchExtv6CommSet { value, match_type } => {
-                    attrs.extv6_comm.as_ref().is_some_and(|extv6_comm| {
-                        let set =
-                            match_sets.bgp.extv6_comms.get(value).unwrap();
-                        match_type.compare(set, &extv6_comm.0)
-                    })
+                    let set = match_sets.bgp.extv6_comms.get(value).unwrap();
+                    match_comm_set(*match_type, set, &attrs.extv6_comm)
                 }
                 // "match-large-community-set"
                 BgpPolicyCondition::MatchLargeCommSet { value, match_type } => {
-                    attrs.large_comm.as_ref().is_some_and(|large_comm| {
-                        let set =
-                            match_sets.bgp.large_comms.get(value).unwrap();
-                        match_type.compare(set, &large_comm.0)
-                    })
+                    let set = match_sets.bgp.large_comms.get(value).unwrap();
+                    match_comm_set(*match_type, set, &attrs.large_comm)
                 }
                 // "match-as-path-set"
                 BgpPolicyCondition::MatchAsPathSet { value, match_type } => {
@@ -534,6 +526,22 @@ fn process_stmt_action(
         },
         // Ignore unsupported actions.
         _ => {}
+    }
+}
+
+// Matches the communities of a route against a set of communities. A route
+// without the communities attribute has no communities.
+fn match_comm_set<T>(
+    match_type: MatchSetType,
+    set: &BTreeSet<T>,
+    comm_list: &Option<CommList<T>>,
+) -> bool
+where
+    T: CommType,
+{
+    match comm_list {
+        Some(comm_list) => match_type.compare(set, &comm_list.0),
+        None => match_type.compare(set, &BTreeSet::new()),
     }
 }
 

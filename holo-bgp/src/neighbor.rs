@@ -1405,8 +1405,15 @@ impl Neighbor {
 
     // Starts the Keepalive Tx interval.
     fn keepalive_interval_start(&mut self, holdtime_nego: u16) {
-        let interval =
-            self.config.timers.keepalive.unwrap_or(holdtime_nego / 3);
+        // The configured interval can shorten the default of a third of the
+        // negotiated hold time, but not extend it.
+        let interval_max = holdtime_nego / 3;
+        let interval = self
+            .config
+            .timers
+            .keepalive
+            .unwrap_or(interval_max)
+            .min(interval_max);
         let task = tasks::nbr_kalive_interval(self, interval);
         self.tasks.keepalive = Some(task);
     }

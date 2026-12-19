@@ -1328,10 +1328,8 @@ impl Neighbor {
             PeerType::External => {
                 if self.config.transport.ttl_security.is_some() {
                     TTL_MAX
-                } else if self.config.transport.ebgp_multihop_enabled
-                    && let Some(ttl) = self.config.transport.ebgp_multihop_ttl
-                {
-                    ttl
+                } else if self.config.transport.ebgp_multihop_enabled {
+                    self.config.transport.ebgp_multihop_ttl.unwrap_or(TTL_MAX)
                 } else {
                     1
                 }

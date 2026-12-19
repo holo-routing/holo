@@ -294,10 +294,10 @@ fn process_stmt_condition(
                 BgpPolicyCondition::LocalPref { value, op } => attrs
                     .base
                     .local_pref
-                    .is_some_and(|local_pref| op.compare(value, &local_pref)),
+                    .is_some_and(|local_pref| op.compare(&local_pref, value)),
                 // "med"
                 BgpPolicyCondition::Med { value, op } => {
-                    attrs.base.med.is_some_and(|med| op.compare(value, &med))
+                    attrs.base.med.is_some_and(|med| op.compare(&med, value))
                 }
                 // "origin-eq"
                 BgpPolicyCondition::Origin(origin) => {
@@ -321,11 +321,11 @@ fn process_stmt_condition(
                         .comm
                         .as_ref()
                         .map_or(0, |comm| comm.0.len() as u32);
-                    op.compare(value, &count)
+                    op.compare(&count, value)
                 }
                 // "as-path-length"
                 BgpPolicyCondition::AsPathLen { value, op } => {
-                    op.compare(value, &(attrs.base.as_path.path_length()))
+                    op.compare(&(attrs.base.as_path.path_length()), value)
                 }
                 // "match-community-set"
                 BgpPolicyCondition::MatchCommSet { value, match_type } => {

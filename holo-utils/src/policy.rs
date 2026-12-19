@@ -850,14 +850,15 @@ impl BgpPolicyAction {
 // ===== impl BgpEqOperator =====
 
 impl BgpEqOperator {
-    pub fn compare<T>(&self, a: &T, b: &T) -> bool
+    // Compares the route's value against the configured one.
+    pub fn compare<T>(&self, route_value: &T, cfg_value: &T) -> bool
     where
         T: Eq + Ord + PartialEq + PartialOrd,
     {
         match self {
-            BgpEqOperator::Equal => *a == *b,
-            BgpEqOperator::LessThanOrEqual => *a <= *b,
-            BgpEqOperator::GreaterThanOrEqual => *a >= *b,
+            BgpEqOperator::Equal => *route_value == *cfg_value,
+            BgpEqOperator::LessThanOrEqual => *route_value <= *cfg_value,
+            BgpEqOperator::GreaterThanOrEqual => *route_value >= *cfg_value,
         }
     }
 }

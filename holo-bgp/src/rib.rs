@@ -262,6 +262,7 @@ pub enum RouteRejectReason {
     HigherRouterId,
     ClusterListLonger,
     HigherPeerAddress,
+    PreferLocal,
     RejectedImportPolicy,
 }
 
@@ -483,7 +484,27 @@ impl RouteRef<'_> {
         selection_cfg: &RouteSelectionCfg,
         mpath_cfg: Option<&MultipathCfg>,
     ) -> RouteCompare {
-        // Compare LOCAL_PREFERENCE attributes.
+        // Prefer locally originated routes.
+        //
+        // RFC 4271 doesn't define this step. Other implementations also
+        // prefer locally originated routes ahead of LOCAL_PREF, through a
+        // weight attribute or through protocol preference.
+        let a = self.origin.is_local();
+        let b = other.origin.is_local();
+        let reason = RouteRejectReason::PreferLocal;
+        match a.cmp(&b) {
+            Ordering::Less => {
+                return RouteCompare::LessPreferred(reason);
+            }
+            Ordering::Greater => {
+                return RouteCompare::Preferred(reason);
+            }
+            Ordering::Equal => {
+                // Move to next tie-breaker.
+            }
+        }
+
+        // Compare LOCAL_PREF attributes.
         let a = self.attrs.base.value.local_pref.unwrap_or(DFLT_LOCAL_PREF);
         let b = other.attrs.base.value.local_pref.unwrap_or(DFLT_LOCAL_PREF);
         let reason = RouteRejectReason::LocalPrefLower;
@@ -572,38 +593,24 @@ impl RouteRef<'_> {
         // Compare IGP costs.
         //
         // Per RFC 4271 §9.1.2.2, the route with the lower interior cost
-        // (shorter IGP path to the next-hop) must win. Local-origin routes
-        // (redistribute-*, redistribute-direct, locally configured static)
-        // have `igp_cost = None` because there is no next-hop to track —
-        // the route originates here. They are treated as having the
-        // highest interior preference over any iBGP route with a resolved
-        // next-hop, matching standard BGP semantics where locally
-        // originated routes win over iBGP-learned ones.
-        if !selection_cfg.ignore_next_hop_igp_metric {
+        // (shorter IGP path to the next-hop) must win.
+        //
+        // Locally originated routes have no interior cost, but they never get
+        // this far.
+        if !selection_cfg.ignore_next_hop_igp_metric
+            && let (Some(a), Some(b)) = (self.igp_cost, other.igp_cost)
+        {
             let reason = RouteRejectReason::NexthopCostHigher;
-            match (self.igp_cost, other.igp_cost) {
-                (None, None) => {
-                    // Both local — fall through to next tie-breaker.
-                }
-                (None, Some(_)) => {
-                    // self is local, other is iBGP. Prefer local.
+            match a.cmp(&b) {
+                Ordering::Less => {
                     return RouteCompare::Preferred(reason);
                 }
-                (Some(_), None) => {
-                    // self is iBGP, other is local. Prefer local (other).
+                Ordering::Greater => {
                     return RouteCompare::LessPreferred(reason);
                 }
-                (Some(a), Some(b)) => match a.cmp(&b) {
-                    Ordering::Less => {
-                        return RouteCompare::Preferred(reason);
-                    }
-                    Ordering::Greater => {
-                        return RouteCompare::LessPreferred(reason);
-                    }
-                    Ordering::Equal => {
-                        // Move to next tie-breaker.
-                    }
-                },
+                Ordering::Equal => {
+                    // Move to next tie-breaker.
+                }
             }
         }
 
@@ -711,7 +718,10 @@ impl RouteRef<'_> {
             }
         }
 
-        // "Isso non ecziste!"
+        // Unreachable as long as each neighbor contributes at most one route
+        // and each destination has at most one locally originated route.
+        // Add-Path, or another origination source, would need a new
+        // tie-breaker here.
         unreachable!()
     }
 }

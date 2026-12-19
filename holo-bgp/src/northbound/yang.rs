@@ -225,6 +225,7 @@ impl ToYang for RouteRejectReason {
             RouteRejectReason::HigherRouterId => "iana-bgp-rib-types:higher-router-id".into(),
             RouteRejectReason::ClusterListLonger => "holo-bgp:cluster-list-longer".into(),
             RouteRejectReason::HigherPeerAddress => "iana-bgp-rib-types:higher-peer-address".into(),
+            RouteRejectReason::PreferLocal => "holo-bgp:prefer-local".into(),
             RouteRejectReason::RejectedImportPolicy => "iana-bgp-rib-types:rejected-import-policy".into(),
         }
     }

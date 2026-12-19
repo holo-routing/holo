@@ -49,6 +49,13 @@ module holo-bgp {
        Internal BGP (IBGP), Section 9.";
   }
 
+  identity prefer-local {
+    base brt:bgp-not-selected-bestpath;
+    description
+      "Route source is a neighbor, rather than a locally originated
+       route.";
+  }
+
   identity unknown-error {
     base bn:bgp-notification;
     description

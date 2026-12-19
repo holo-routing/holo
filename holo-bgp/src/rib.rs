@@ -1194,9 +1194,15 @@ where
             nexthops,
         };
 
-        // Install local route in the global RIB.
+        // Install local route in the global RIB. A locally originated route
+        // isn't installed, as the global RIB already has the route it was
+        // redistributed from, but the route it replaces must be uninstalled.
         if !local_route.origin.is_local() {
             ibus::tx::route_install(ibus_tx, prefix, &local_route, distance);
+        } else if let Some(old_route) = &dest.local
+            && !old_route.origin.is_local()
+        {
+            ibus::tx::route_uninstall(ibus_tx, prefix);
         }
 
         // Insert local route into the Loc-RIB.

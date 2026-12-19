@@ -644,7 +644,8 @@ impl RouteRef<'_> {
         // "If a route carries the ORIGINATOR_ID attribute, then in Step f)
         // the ORIGINATOR_ID SHOULD be treated as the BGP Identifier of the
         // BGP speaker that has advertised the route".
-        if selection_cfg.external_compare_router_id
+        if (selection_cfg.external_compare_router_id
+            || self.route_type == RouteType::Internal)
             && let (
                 RouteOrigin::Neighbor { identifier: a, .. },
                 RouteOrigin::Neighbor { identifier: b, .. },

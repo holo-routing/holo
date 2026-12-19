@@ -32,6 +32,65 @@ module holo-routing {
     "This module defines augment statements for the ietf-routing
     module.";
 
+  identity kernel {
+    // NOTE: base must be rt:routing-protocol (itself derived from
+    // rt:control-plane-protocol): the ietf-routing RIB route
+    // source-protocol identityref requires the routing-protocol base,
+    // while everything needing control-plane-protocol still accepts
+    // kernel through the derivation chain. Do not "simplify" this.
+    base rt:routing-protocol;
+    description
+      "Routes imported from Linux kernel routing tables.";
+  }
+
+  augment "/rt:routing/rt:ribs/rt:rib" {
+    description
+      "Binding of a non-default RIB to a Linux kernel routing
+       table.";
+    leaf kernel-table-id {
+      type uint32 {
+        range "1..4294967295";
+      }
+      must "../rt:name != 'ipv4-unicast' and ../rt:name != 'ipv6-unicast'"
+         + " and ../rt:name != 'mpls'" {
+        error-message
+          "The default RIBs (ipv4-unicast, ipv6-unicast, mpls) cannot"
+          + " bind to a kernel routing table.";
+      }
+      must ". != 253 and . != 254 and . != 255" {
+        error-message
+          "The Linux reserved routing tables (253 default, 254 main,"
+          + " 255 local) cannot be imported.";
+      }
+      must "count(/rt:routing/rt:ribs/rt:rib"
+         + "[rt:address-family = current()/../rt:address-family]"
+         + "[holo-routing:kernel-table-id = current()]) = 1" {
+        error-message
+          "Two RIBs of the same address family cannot bind to the same"
+          + " kernel routing table.";
+      }
+      description
+        "Linux kernel routing table ID (RTA_TABLE) from which
+         routes are imported. Imported routes are read-only with
+         respect to the kernel: they are never written back to the
+         kernel table they were imported from, nor to any other
+         kernel table.
+
+         Only non-default RIBs may bind to a kernel table, and two
+         RIBs of the same address family may not bind to the same
+         kernel table.
+
+         Routes of such a RIB can be advertised by routing
+         protocols using a RIB-scoped 'redistribute' source; they
+         never enter the default RIB.
+
+         Security note: any process able to modify routes in the
+         watched table can influence the imported and redistributed
+         routes, so the table must be writable only by trusted
+         users.";
+    }
+  }
+
   grouping resolved-next-hops {
     description
       "Next hops a recursive next hop resolved to.";

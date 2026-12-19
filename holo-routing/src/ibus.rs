@@ -138,18 +138,33 @@ pub(crate) fn process_msg(
         IbusMsg::BierPurge => {
             master.birt.entries.clear();
         }
-        IbusMsg::RouteRedistributeSub { protocol, af } => {
+        IbusMsg::RouteRedistributeSub { protocol, af, rib } => {
             let sub = master.rib.subscriptions.entry(client.id).or_insert(
                 RedistributeSub {
                     protocols: Default::default(),
-                    tx: client.tx,
+                    tx: client.tx.clone(),
                 },
             );
             if matches!(af, None | Some(AddressFamily::Ipv4)) {
-                sub.protocols.insert((AddressFamily::Ipv4, protocol));
+                sub.protocols.insert((
+                    AddressFamily::Ipv4,
+                    protocol,
+                    rib.clone(),
+                ));
             }
             if matches!(af, None | Some(AddressFamily::Ipv6)) {
-                sub.protocols.insert((AddressFamily::Ipv6, protocol));
+                sub.protocols.insert((
+                    AddressFamily::Ipv6,
+                    protocol,
+                    rib.clone(),
+                ));
+            }
+
+            // A RIB-scoped subscription dumps from that custom RIB
+            // instead of the default RIBs.
+            if let Some(rib_name) = &rib {
+                master.dump_kernel_rib(rib_name, af, &client.tx);
+                return;
             }
 
             // Redistribute active routes of the requested protocol type.
@@ -176,16 +191,34 @@ pub(crate) fn process_msg(
                 }
             }
         }
-        IbusMsg::RouteRedistributeUnsub { protocol, af } => {
+        IbusMsg::RouteRedistributeUnsub { protocol, af, rib } => {
+            // A RIB-scoped subscription ends: withdraw every route of
+            // that RIB still held by the client. The routing master
+            // owns the RIB contents, so the subscriber needs no
+            // withdrawal pass of its own. This must run BEFORE the
+            // subscription entry is pruned below: withdraw_kernel_rib
+            // resolves the client's sender from that entry, so a
+            // last-subscription teardown would otherwise sweep nothing.
+            if let Some(rib_name) = &rib {
+                master.withdraw_kernel_rib(rib_name, af, client.id);
+            }
             if let hash_map::Entry::Occupied(mut o) =
                 master.rib.subscriptions.entry(client.id)
             {
                 let sub = o.get_mut();
                 if matches!(af, None | Some(AddressFamily::Ipv4)) {
-                    sub.protocols.remove(&(AddressFamily::Ipv4, protocol));
+                    sub.protocols.remove(&(
+                        AddressFamily::Ipv4,
+                        protocol,
+                        rib.clone(),
+                    ));
                 }
                 if matches!(af, None | Some(AddressFamily::Ipv6)) {
-                    sub.protocols.remove(&(AddressFamily::Ipv6, protocol));
+                    sub.protocols.remove(&(
+                        AddressFamily::Ipv6,
+                        protocol,
+                        rib.clone(),
+                    ));
                 }
                 if sub.protocols.is_empty() {
                     o.remove();
@@ -315,9 +348,11 @@ pub(crate) fn notify_redistribute_add(
     route: &Route,
 ) {
     if !prefix.is_routable()
-        || !sub
-            .protocols
-            .contains(&(prefix.address_family(), route.protocol))
+        || !sub.protocols.contains(&(
+            prefix.address_family(),
+            route.protocol,
+            None,
+        ))
     {
         return;
     }
@@ -343,7 +378,9 @@ pub(crate) fn notify_redistribute_del(
     protocol: Protocol,
 ) {
     if !prefix.is_routable()
-        || !sub.protocols.contains(&(prefix.address_family(), protocol))
+        || !sub
+            .protocols
+            .contains(&(prefix.address_family(), protocol, None))
     {
         return;
     }

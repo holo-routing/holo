@@ -210,11 +210,17 @@ pub enum IbusMsg {
     RouteRedistributeSub {
         protocol: Protocol,
         af: Option<AddressFamily>,
+        /// Restrict the subscription to a single custom RIB (a
+        /// kernel-table RIB); absent means the default RIBs.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rib: Option<String>,
     },
     /// Cancel a previously requested subscription to route updates.
     RouteRedistributeUnsub {
         protocol: Protocol,
         af: Option<AddressFamily>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rib: Option<String>,
     },
     /// Route redistribute update notification.
     RouteRedistributeAdd(RouteMsg),
@@ -391,8 +397,19 @@ impl IbusChannelsTx {
         protocol: Protocol,
         af: Option<AddressFamily>,
     ) {
+        self.route_redistribute_rib_sub(protocol, af, None);
+    }
+
+    /// Sends a RIB-scoped [`IbusMsg::RouteRedistributeSub`]: routes are
+    /// redistributed from a single custom RIB instead of the default ones.
+    pub fn route_redistribute_rib_sub(
+        &self,
+        protocol: Protocol,
+        af: Option<AddressFamily>,
+        rib: Option<String>,
+    ) {
         self.routing
-            .send(IbusMsg::RouteRedistributeSub { protocol, af });
+            .send(IbusMsg::RouteRedistributeSub { protocol, af, rib });
     }
 
     /// Sends an [`IbusMsg::RouteRedistributeUnsub`] message to `holo-routing`.
@@ -401,8 +418,21 @@ impl IbusChannelsTx {
         protocol: Protocol,
         af: Option<AddressFamily>,
     ) {
-        self.routing
-            .send(IbusMsg::RouteRedistributeUnsub { protocol, af });
+        self.route_redistribute_rib_unsub(protocol, af, None);
+    }
+
+    /// Sends a RIB-scoped [`IbusMsg::RouteRedistributeUnsub`].
+    pub fn route_redistribute_rib_unsub(
+        &self,
+        protocol: Protocol,
+        af: Option<AddressFamily>,
+        rib: Option<String>,
+    ) {
+        self.routing.send(IbusMsg::RouteRedistributeUnsub {
+            protocol,
+            af,
+            rib,
+        });
     }
 
     #[doc(hidden)]

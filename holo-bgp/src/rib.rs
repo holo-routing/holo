@@ -1308,8 +1308,15 @@ pub(crate) fn attrs_export_update<A>(
             }
         }
         PeerType::External => {
-            // Do not propagate the MULTI_EXIT_DISC attribute.
-            attrs.base.med = None;
+            // RFC 4271 - Section 5.1.4:
+            // "The MULTI_EXIT_DISC attribute received from a neighboring AS
+            // MUST NOT be propagated to other neighboring ASes".
+            //
+            // The MULTI_EXIT_DISC of a locally originated route was set by
+            // the local AS and is sent as is.
+            if !route.origin.is_local() {
+                attrs.base.med = None;
+            }
 
             // Remove the LOCAL_PREF attribute.
             attrs.base.local_pref = None;

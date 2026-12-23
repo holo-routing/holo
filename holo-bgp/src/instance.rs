@@ -583,13 +583,13 @@ fn process_ibus_msg(
             // Remove the local copy of the policy definition.
             instance.shared.policies.remove(&policy_name);
         }
-        IbusMsg::RouteRedistributeAdd(msg) => {
+        IbusMsg::RouteRedistributeAdd { source, route } => {
             // Route redistribute update notification.
-            ibus::rx::process_route_add(instance, msg);
+            ibus::rx::process_route_add(instance, source, route);
         }
-        IbusMsg::RouteRedistributeDel(msg) => {
+        IbusMsg::RouteRedistributeDel { source, prefix } => {
             // Route redistribute delete notification.
-            ibus::rx::process_route_del(instance, msg);
+            ibus::rx::process_route_del(instance, source, prefix);
         }
         // Ignore other events.
         _ => {}
@@ -688,17 +688,18 @@ fn process_protocol_msg(
             },
             PolicyResultMsg::Redistribute {
                 afi_safi,
+                source,
                 prefix,
                 result,
             } => match afi_safi {
                 AfiSafi::Ipv4Unicast => {
                     events::process_redistribute_policy_import::<Ipv4Unicast>(
-                        instance, prefix, result,
+                        instance, source, prefix, result,
                     )?
                 }
                 AfiSafi::Ipv6Unicast => {
                     events::process_redistribute_policy_import::<Ipv6Unicast>(
-                        instance, prefix, result,
+                        instance, source, prefix, result,
                     )?
                 }
             },

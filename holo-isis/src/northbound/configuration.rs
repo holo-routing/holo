@@ -22,6 +22,7 @@ use holo_utils::keychain::{Key, Keychains};
 use holo_utils::ls_backoff::LsBackoffCfg;
 use holo_utils::mac_addr::MacAddr;
 use holo_utils::protocol::Protocol;
+use holo_utils::southbound::RedistributionSource;
 use holo_utils::spf_delay::SpfDelayCfg;
 use holo_utils::yang::{DataNodeRefExt, DataTreeExt};
 use holo_yang::TryFromYang;
@@ -75,8 +76,8 @@ pub enum Event {
     ReinstallRoutes,
     OverloadChange(bool),
     SrEnabledChange(bool),
-    RedistributeAdd(AddressFamily, Protocol),
-    RedistributeDelete(AddressFamily, LevelNumber, Protocol),
+    RedistributeAdd(AddressFamily, RedistributionSource),
+    RedistributeDelete(AddressFamily, LevelNumber, RedistributionSource),
     UpdateTraceOptions,
 }
 
@@ -207,7 +208,7 @@ pub struct InstanceTraceOptions {
 #[derive(Debug)]
 pub struct AddressFamilyCfg {
     pub enabled: bool,
-    pub redistribution: HashMap<(LevelNumber, Protocol), RedistributionCfg>,
+    pub redistribution: HashMap<(LevelNumber, RedistributionSource), RedistributionCfg>,
 }
 
 #[derive(Debug)]
@@ -666,23 +667,23 @@ fn apply_redistribution(af_cfg: &mut AddressFamilyCfg, af: AddressFamily, level:
         AddressFamilyListRedistributionChange::Delete => {
             // The redistribution sources of a deleted level don't come as
             // separate changes.
-            for ((_, protocol), _) in af_cfg.redistribution.extract_if(|(source_level, _), _| *source_level == level) {
-                event_queue.insert(Event::RedistributeDelete(af, level, protocol));
+            for ((_, source), _) in af_cfg.redistribution.extract_if(|(source_level, _), _| *source_level == level) {
+                event_queue.insert(Event::RedistributeDelete(af, level, source));
             }
         }
         AddressFamilyListRedistributionChange::Entry(change) => match change {
             AddressFamilyListRedistributionEntryChange::Direct(op) => {
-                apply_redistribution_source(af_cfg, af, level, Protocol::DIRECT, op, event_queue)?;
+                apply_redistribution_source(af_cfg, af, level, RedistributionSource::Protocol(Protocol::DIRECT), op, event_queue)?;
             }
             AddressFamilyListRedistributionEntryChange::Static(op) => {
-                apply_redistribution_source(af_cfg, af, level, Protocol::STATIC, op, event_queue)?;
+                apply_redistribution_source(af_cfg, af, level, RedistributionSource::Protocol(Protocol::STATIC), op, event_queue)?;
             }
             AddressFamilyListRedistributionEntryChange::Protocol(keys, change) => {
                 let op = match change {
                     AddressFamilyListRedistributionProtocolChange::Create => ConfigOp::Create,
                     AddressFamilyListRedistributionProtocolChange::Delete => ConfigOp::Delete,
                 };
-                apply_redistribution_source(af_cfg, af, level, keys.r#type, op, event_queue)?;
+                apply_redistribution_source(af_cfg, af, level, RedistributionSource::Instance(keys.r#type, keys.name.into()), op, event_queue)?;
             }
         },
     }
@@ -690,15 +691,15 @@ fn apply_redistribution(af_cfg: &mut AddressFamilyCfg, af: AddressFamily, level:
     Ok(())
 }
 
-fn apply_redistribution_source(af_cfg: &mut AddressFamilyCfg, af: AddressFamily, level: LevelNumber, protocol: Protocol, op: ConfigOp, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
+fn apply_redistribution_source(af_cfg: &mut AddressFamilyCfg, af: AddressFamily, level: LevelNumber, source: RedistributionSource, op: ConfigOp, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
     match op {
         ConfigOp::Create => {
-            af_cfg.redistribution.insert((level, protocol), Default::default());
-            event_queue.insert(Event::RedistributeAdd(af, protocol));
+            af_cfg.redistribution.insert((level, source.clone()), Default::default());
+            event_queue.insert(Event::RedistributeAdd(af, source));
         }
         ConfigOp::Delete => {
-            af_cfg.redistribution.remove(&(level, protocol));
-            event_queue.insert(Event::RedistributeDelete(af, level, protocol));
+            af_cfg.redistribution.remove(&(level, source.clone()));
+            event_queue.insert(Event::RedistributeDelete(af, level, source));
         }
     }
 
@@ -1442,19 +1443,19 @@ fn process_event(instance: &mut Instance, event: Event) {
                 });
             }
         }
-        Event::RedistributeAdd(af, protocol) => {
-            // Subscribe to route redistribution for the given protocol and
+        Event::RedistributeAdd(af, source) => {
+            // Subscribe to route redistribution for the given source and
             // address family.
-            instance.tx.ibus.route_redistribute_sub(protocol, Some(af));
+            instance.tx.ibus.route_redistribute_sub(source, Some(af));
         }
-        Event::RedistributeDelete(af, level, protocol) => {
-            // Unsubscribe from route redistribution for the given protocol
-            // and address family.
-            instance.tx.ibus.route_redistribute_unsub(protocol, Some(af));
+        Event::RedistributeDelete(af, level, source) => {
+            // Unsubscribe from route redistribution for the given source and
+            // address family.
+            instance.tx.ibus.route_redistribute_unsub(source.clone(), Some(af));
 
             // Remove redistributed routes.
             let routes = instance.system.routes.get_mut(level);
-            routes.retain(|prefix, route| prefix.address_family() != af || route.protocol != protocol);
+            routes.retain(|prefix, route| prefix.address_family() != af || route.source != source);
 
             // Schedule LSP reorigination.
             if let Some((mut instance, _)) = instance.as_up() {

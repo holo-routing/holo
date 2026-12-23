@@ -21,11 +21,6 @@
 {"Ibus":{"InterfaceUpd":{"ifname":"lo","ifindex":1,"mtu":65536,"flags":"LOOPBACK | OPERATIVE"}}}
 {"Protocol":{"LsaOrigEvent":{"event":{"InterfaceAddrAddDel":{"area_id":2,"iface_id":1}}}}}
 {"Ibus":{"InterfaceAddressAdd":{"ifname":"lo","addr":"6.6.6.6/32","flags":""}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"direct","prefix":"10.0.4.0/24","distance":0,"metric":0,"tag":null,"nexthops":[{"Interface":{"ifindex":5}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"direct","prefix":"2001:db8:1000::6/128","distance":0,"metric":0,"tag":null,"nexthops":[{"Interface":{"ifindex":1}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"direct","prefix":"fe80::/64","distance":0,"metric":0,"tag":null,"nexthops":[{"Interface":{"ifindex":5}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"direct","prefix":"10.0.6.0/24","distance":0,"metric":0,"tag":null,"nexthops":[{"Interface":{"ifindex":3}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"direct","prefix":"6.6.6.6/32","distance":0,"metric":0,"tag":null,"nexthops":[{"Interface":{"ifindex":1}}]}}}
 {"Protocol":{"LsaOrigEvent":{"event":{"InterfaceStateChange":{"area_id":2,"iface_id":1}}}}}
 {"Protocol":{"LsaOrigEvent":{"event":{"InterfaceAddrAddDel":{"area_id":2,"iface_id":2}}}}}
 {"Protocol":{"LsaOrigEvent":{"event":{"InterfaceStateChange":{"area_id":2,"iface_id":2}}}}}
@@ -104,22 +99,9 @@
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv2","prefix":"10.0.2.0/24","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv2","prefix":"10.0.3.0/24","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv2","prefix":"10.0.5.0/24","distance":110,"metric":30,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"1.1.1.1/32","distance":110,"metric":30,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"2.2.2.2/32","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::3/128","distance":110,"metric":10,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::7/128","distance":110,"metric":10,"tag":null,"nexthops":[{"Address":{"ifindex":3,"addr":"fe80::e4f5:dcff:fea6:409d","labels":[]}}]}}}
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv3","prefix":"3000::/64","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"3.3.3.3/32","distance":110,"metric":10,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"4.4.4.4/32","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"5.5.5.5/32","distance":110,"metric":30,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"7.7.7.7/32","distance":110,"metric":10,"tag":null,"nexthops":[{"Address":{"ifindex":3,"addr":"10.0.6.7","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"10.0.1.0/24","distance":110,"metric":30,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"10.0.2.0/24","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"10.0.3.0/24","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"10.0.5.0/24","distance":110,"metric":30,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"10.0.4.3","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::3/128","distance":110,"metric":10,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::7/128","distance":110,"metric":10,"tag":null,"nexthops":[{"Address":{"ifindex":3,"addr":"fe80::e4f5:dcff:fea6:409d","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv3","prefix":"3000::/64","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
 {"Protocol":{"SendLsUpdate":{"area_key":{"Id":1},"iface_key":{"Id":1},"nbr_key":null}}}
 {"Protocol":{"SpfDelayEvent":{"event":"LearnTimer"}}}
 {"Protocol":{"DelayedAck":{"area_key":{"Id":1},"iface_key":{"Id":1}}}}
@@ -134,10 +116,6 @@
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::2/128","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::4/128","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::5/128","distance":110,"metric":30,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::1/128","distance":110,"metric":30,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::2/128","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::4/128","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::5/128","distance":110,"metric":30,"tag":null,"nexthops":[{"Address":{"ifindex":5,"addr":"fe80::3476:27ff:fed4:65d1","labels":[]}}]}}}
 {"Protocol":{"NetRxPacket":{"area_key":{"Id":1},"iface_key":{"Id":1},"src":"10.0.4.3","dst":"224.0.0.5","packet":{"Ok":{"Hello":{"hdr":{"pkt_type":"Hello","router_id":"3.3.3.3","area_id":"0.0.0.0"},"network_mask":"255.255.255.0","hello_interval":3,"options":"E","priority":1,"dead_interval":12,"dr":null,"bdr":null,"neighbors":["6.6.6.6"],"lls":null}}}}}}
 {"Protocol":{"NetRxPacket":{"area_key":{"Id":2},"iface_key":{"Id":1},"src":"10.0.6.7","dst":"224.0.0.5","packet":{"Ok":{"Hello":{"hdr":{"pkt_type":"Hello","router_id":"7.7.7.7","area_id":"0.0.0.3"},"network_mask":"255.255.255.0","hello_interval":3,"options":"","priority":1,"dead_interval":12,"dr":null,"bdr":null,"neighbors":["6.6.6.6"],"lls":null}}}}}}
 {"Protocol":{"SpfDelayEvent":{"event":"HoldDownTimer"}}}

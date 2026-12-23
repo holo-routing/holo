@@ -7,7 +7,9 @@
 use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::ip::AddressFamily;
 use holo_utils::protocol::Protocol;
-use holo_utils::southbound::{self, LabelInstallMsg, LabelUninstallMsg};
+use holo_utils::southbound::{
+    self, LabelInstallMsg, LabelUninstallMsg, RedistributionSource,
+};
 
 use crate::fec::Fec;
 
@@ -21,7 +23,8 @@ pub(crate) fn route_redistribute_sub(ibus_tx: &IbusChannelsTx) {
     for protocol in
         Protocol::route_types().filter(|protocol| *protocol != Protocol::BGP)
     {
-        ibus_tx.route_redistribute_sub(protocol, Some(AddressFamily::Ipv4));
+        let source = RedistributionSource::Protocol(protocol);
+        ibus_tx.route_redistribute_sub(source, Some(AddressFamily::Ipv4));
     }
 }
 
@@ -29,7 +32,8 @@ pub(crate) fn route_redistribute_unsub(ibus_tx: &IbusChannelsTx) {
     for protocol in
         Protocol::route_types().filter(|protocol| *protocol != Protocol::BGP)
     {
-        ibus_tx.route_redistribute_unsub(protocol, Some(AddressFamily::Ipv4));
+        let source = RedistributionSource::Protocol(protocol);
+        ibus_tx.route_redistribute_unsub(source, Some(AddressFamily::Ipv4));
     }
 }
 

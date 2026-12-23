@@ -687,12 +687,12 @@ fn process_ibus_msg(
             ibus::rx::process_addr_del(instance, msg);
         }
         // Route redistribute update notification.
-        IbusMsg::RouteRedistributeAdd(msg) => {
-            ibus::rx::process_route_add(instance, msg);
+        IbusMsg::RouteRedistributeAdd { source, route } => {
+            ibus::rx::process_route_add(instance, source, route);
         }
         // Route redistribute delete notification.
-        IbusMsg::RouteRedistributeDel(msg) => {
-            ibus::rx::process_route_del(instance, msg);
+        IbusMsg::RouteRedistributeDel { source, prefix } => {
+            ibus::rx::process_route_del(instance, source, prefix);
         }
         // Keychain update event.
         IbusMsg::KeychainUpd(keychain) => {

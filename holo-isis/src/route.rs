@@ -11,8 +11,9 @@ use bitflags::bitflags;
 use derive_new::new;
 use holo_utils::ip::{AddressFamily, IpNetworkKind};
 use holo_utils::mpls::Label;
-use holo_utils::protocol::Protocol;
-use holo_utils::southbound::{IsisRouteType, RouteOpaqueAttrs};
+use holo_utils::southbound::{
+    IsisRouteType, RedistributionSource, RouteOpaqueAttrs,
+};
 use ipnetwork::IpNetwork;
 
 use crate::collections::{InterfaceIndex, Interfaces};
@@ -61,7 +62,7 @@ pub struct Nexthop {
 // Route redistributed from the global RIB.
 #[derive(Clone, Debug)]
 pub struct RouteSys {
-    pub protocol: Protocol,
+    pub source: RedistributionSource,
     pub metric: u32,
     pub tag: Option<u32>,
     pub opaque_attrs: RouteOpaqueAttrs,

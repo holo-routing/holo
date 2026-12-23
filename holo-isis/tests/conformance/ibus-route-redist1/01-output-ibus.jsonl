@@ -1,2 +1,2 @@
-{"RouteRedistributeSub":{"protocol":"direct","af":"Ipv4"}}
-{"RouteRedistributeSub":{"protocol":"direct","af":"Ipv6"}}
+{"RouteRedistributeSub":{"source":{"Protocol":"direct"},"af":"Ipv4"}}
+{"RouteRedistributeSub":{"source":{"Protocol":"direct"},"af":"Ipv6"}}

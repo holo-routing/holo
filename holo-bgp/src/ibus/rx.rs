@@ -9,9 +9,9 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use holo_utils::bgp::RouteType;
 use holo_utils::ip::IpNetworkExt;
-use holo_utils::protocol::Protocol;
 use holo_utils::southbound::{
-    AddressMsg, InterfaceFlags, InterfaceUpdateMsg, RouteKeyMsg, RouteMsg,
+    AddressMsg, InterfaceFlags, InterfaceUpdateMsg, RedistributionSource,
+    RouteMsg,
 };
 use ipnetwork::IpNetwork;
 
@@ -92,8 +92,12 @@ pub(crate) fn process_addr_del(instance: &mut Instance, msg: AddressMsg) {
     }
 }
 
-pub(crate) fn process_route_add(instance: &mut Instance, msg: RouteMsg) {
-    if !msg.prefix.is_routable() {
+pub(crate) fn process_route_add(
+    instance: &mut Instance,
+    source: RedistributionSource,
+    route: RouteMsg,
+) {
+    if !route.prefix.is_routable() {
         return;
     }
 
@@ -101,18 +105,22 @@ pub(crate) fn process_route_add(instance: &mut Instance, msg: RouteMsg) {
         return;
     };
 
-    match msg.prefix {
+    match route.prefix {
         IpNetwork::V4(..) => {
-            process_route_add_af::<Ipv4Unicast>(&mut instance, msg);
+            process_route_add_af::<Ipv4Unicast>(&mut instance, source, route);
         }
         IpNetwork::V6(..) => {
-            process_route_add_af::<Ipv6Unicast>(&mut instance, msg);
+            process_route_add_af::<Ipv6Unicast>(&mut instance, source, route);
         }
     }
 }
 
-pub(crate) fn process_route_del(instance: &mut Instance, msg: RouteKeyMsg) {
-    if !msg.prefix.is_routable() {
+pub(crate) fn process_route_del(
+    instance: &mut Instance,
+    source: RedistributionSource,
+    prefix: IpNetwork,
+) {
+    if !prefix.is_routable() {
         return;
     }
 
@@ -120,13 +128,12 @@ pub(crate) fn process_route_del(instance: &mut Instance, msg: RouteKeyMsg) {
         return;
     };
 
-    let proto = msg.protocol;
-    match msg.prefix {
+    match prefix {
         IpNetwork::V4(prefix) => {
-            process_route_del_af::<Ipv4Unicast>(&mut instance, prefix, proto);
+            process_route_del_af::<Ipv4Unicast>(&mut instance, &source, prefix);
         }
         IpNetwork::V6(prefix) => {
-            process_route_del_af::<Ipv6Unicast>(&mut instance, prefix, proto);
+            process_route_del_af::<Ipv6Unicast>(&mut instance, &source, prefix);
         }
     }
 }
@@ -227,17 +234,19 @@ fn process_nht_update_af<A>(
     }
 }
 
-fn process_route_add_af<A>(instance: &mut InstanceUpView<'_>, msg: RouteMsg)
-where
+fn process_route_add_af<A>(
+    instance: &mut InstanceUpView<'_>,
+    source: RedistributionSource,
+    route: RouteMsg,
+) where
     A: AddressFamily,
 {
-    // Check if redistribution is enabled for this address family and route
-    // protocol.
+    // Check if redistribution is enabled for this address family and source.
     if instance
         .config
         .afi_safi
         .get(&A::AFI_SAFI)
-        .and_then(|afi_safi| afi_safi.redistribution.get(&msg.protocol))
+        .and_then(|afi_safi| afi_safi.redistribution.get(&source))
         .is_none()
     {
         return;
@@ -254,12 +263,13 @@ where
     // Enqueue import policy application.
     let msg = PolicyApplyMsg::Redistribute {
         afi_safi: A::AFI_SAFI,
-        prefix: msg.prefix,
+        source,
+        prefix: route.prefix,
         route: RoutePolicyInfo::new(
-            RouteOrigin::Protocol(msg.protocol),
+            RouteOrigin::Protocol(route.protocol),
             RouteType::Internal,
-            msg.tag,
-            Some(msg.opaque_attrs),
+            route.tag,
+            Some(route.opaque_attrs),
             Default::default(),
         ),
         policies: apply_policy_cfg
@@ -275,29 +285,26 @@ where
 
 fn process_route_del_af<A>(
     instance: &mut InstanceUpView<'_>,
+    source: &RedistributionSource,
     prefix: A::IpNetwork,
-    protocol: Protocol,
 ) where
     A: AddressFamily,
 {
-    // Check if redistribution is enabled for this address family and route
-    // protocol.
-    if instance
-        .config
-        .afi_safi
-        .get(&A::AFI_SAFI)
-        .and_then(|afi_safi| afi_safi.redistribution.get(&protocol))
-        .is_none()
-    {
-        return;
-    }
-
     // Get prefix RIB entry.
     let rib = &mut instance.state.rib;
     let table = A::table(&mut rib.tables);
-    let dest = table.prefixes.entry(prefix).or_default();
+    let Some(dest) = table.prefixes.get_mut(&prefix) else {
+        return;
+    };
 
-    // Remove redistributed route.
+    // Remove redistributed route, unless it came from another source.
+    if dest
+        .redistribute
+        .as_ref()
+        .is_none_or(|route| route.source != *source)
+    {
+        return;
+    }
     dest.redistribute = None;
 
     // Enqueue prefix and schedule the BGP Decision Process.

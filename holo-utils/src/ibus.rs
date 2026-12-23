@@ -22,10 +22,11 @@ use crate::ip::AddressFamily;
 use crate::keychain::Keychain;
 use crate::mac_addr::MacAddr;
 use crate::policy::{MatchSets, Policy};
-use crate::protocol::{InstanceId, Protocol};
+use crate::protocol::InstanceId;
 use crate::southbound::{
     AddressMsg, BierNbrInstallMsg, BierNbrUninstallMsg, InterfaceUpdateMsg,
-    LabelInstallMsg, LabelUninstallMsg, RouteKeyMsg, RouteMsg,
+    LabelInstallMsg, LabelUninstallMsg, RedistributionSource, RouteKeyMsg,
+    RouteMsg,
 };
 use crate::sr::{MsdType, SrCfg, SrCfgEvent};
 
@@ -207,20 +208,28 @@ pub enum IbusMsg {
     /// instance of OSPFv3 but not those populated by IS-IS.
     BierPurge,
     /// Requests a subscription to route update notifications for a specific
-    /// protocol, with optional filtering by address family.
+    /// source, with optional filtering by address family.
     RouteRedistributeSub {
-        protocol: Protocol,
+        source: RedistributionSource,
         af: Option<AddressFamily>,
     },
     /// Cancel a previously requested subscription to route updates.
     RouteRedistributeUnsub {
-        protocol: Protocol,
+        source: RedistributionSource,
         af: Option<AddressFamily>,
     },
-    /// Route redistribute update notification.
-    RouteRedistributeAdd(RouteMsg),
-    /// Route redistribute delete notification.
-    RouteRedistributeDel(RouteKeyMsg),
+    /// Route redistribute update notification, with the source from the
+    /// subscription that the route belongs to.
+    RouteRedistributeAdd {
+        source: RedistributionSource,
+        route: RouteMsg,
+    },
+    /// Route redistribute delete notification, with the source from the
+    /// subscription that the route belonged to.
+    RouteRedistributeDel {
+        source: RedistributionSource,
+        prefix: IpNetwork,
+    },
     /// Segment Routing configuration update.
     SrCfgUpd(Arc<SrCfg>),
     /// Segment Routing configuration event.
@@ -403,21 +412,21 @@ impl IbusChannelsTx {
     /// Sends an [`IbusMsg::RouteRedistributeSub`] message to `holo-routing`.
     pub fn route_redistribute_sub(
         &self,
-        protocol: Protocol,
+        source: RedistributionSource,
         af: Option<AddressFamily>,
     ) {
         self.routing
-            .send(IbusMsg::RouteRedistributeSub { protocol, af });
+            .send(IbusMsg::RouteRedistributeSub { source, af });
     }
 
     /// Sends an [`IbusMsg::RouteRedistributeUnsub`] message to `holo-routing`.
     pub fn route_redistribute_unsub(
         &self,
-        protocol: Protocol,
+        source: RedistributionSource,
         af: Option<AddressFamily>,
     ) {
         self.routing
-            .send(IbusMsg::RouteRedistributeUnsub { protocol, af });
+            .send(IbusMsg::RouteRedistributeUnsub { source, af });
     }
 
     #[doc(hidden)]

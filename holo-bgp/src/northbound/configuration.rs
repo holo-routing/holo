@@ -17,6 +17,7 @@ use holo_utils::bgp::AfiSafi;
 use holo_utils::ip::{AddressFamily, IpAddrKind};
 use holo_utils::policy::ApplyPolicyCfg;
 use holo_utils::protocol::Protocol;
+use holo_utils::southbound::RedistributionSource;
 
 use crate::af::{Ipv4Unicast, Ipv6Unicast};
 use crate::instance::{Instance, InstanceUpView};
@@ -29,7 +30,6 @@ use crate::northbound::yang_gen::config::{
 };
 use crate::packet::iana::{CeaseSubcode, ErrorCode};
 use crate::packet::message::{Capability, Message, NotificationMsg};
-use crate::rib::RouteOrigin;
 
 #[derive(Debug)]
 pub enum Resource {}
@@ -44,8 +44,8 @@ pub enum Event {
     NeighborUpdateAuth(IpAddr),
     NeighborUpdateAfiSafi(IpAddr),
     AfiSafiUpdate,
-    RedistributeIbusSub(Protocol, AddressFamily),
-    RedistributeDelete(Protocol, AddressFamily, AfiSafi),
+    RedistributeIbusSub(RedistributionSource, AddressFamily),
+    RedistributeDelete(RedistributionSource, AddressFamily, AfiSafi),
     UpdateTraceOptions,
 }
 
@@ -86,7 +86,7 @@ pub struct InstanceAfiSafiCfg {
     pub prefix_limit: PrefixLimitCfg,
     pub send_default_route: bool,
     pub apply_policy: ApplyPolicyCfg,
-    pub redistribution: HashMap<Protocol, RedistributionCfg>,
+    pub redistribution: HashMap<RedistributionSource, RedistributionCfg>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -493,30 +493,30 @@ fn apply_afi_safi(instance: &mut Instance, afi_safi: AfiSafi, change: GlobalAfiS
                     afi_safi_cfg.send_default_route = send;
                 }
                 GlobalAfiSafiEntryChange::Ipv4UnicastRedistributionDirect(op) => {
-                    apply_afi_safi_ipv4_redistribution(afi_safi_cfg, Protocol::DIRECT, op, event_queue)?;
+                    apply_afi_safi_ipv4_redistribution(afi_safi_cfg, RedistributionSource::Protocol(Protocol::DIRECT), op, event_queue)?;
                 }
                 GlobalAfiSafiEntryChange::Ipv4UnicastRedistributionStatic(op) => {
-                    apply_afi_safi_ipv4_redistribution(afi_safi_cfg, Protocol::STATIC, op, event_queue)?;
+                    apply_afi_safi_ipv4_redistribution(afi_safi_cfg, RedistributionSource::Protocol(Protocol::STATIC), op, event_queue)?;
                 }
                 GlobalAfiSafiEntryChange::Ipv4UnicastRedistributionProtocol(keys, change) => {
                     let op = match change {
                         GlobalAfiSafiIpv4UnicastRedistributionProtocolChange::Create => ConfigOp::Create,
                         GlobalAfiSafiIpv4UnicastRedistributionProtocolChange::Delete => ConfigOp::Delete,
                     };
-                    apply_afi_safi_ipv4_redistribution(afi_safi_cfg, keys.r#type, op, event_queue)?;
+                    apply_afi_safi_ipv4_redistribution(afi_safi_cfg, RedistributionSource::Instance(keys.r#type, keys.name.into()), op, event_queue)?;
                 }
                 GlobalAfiSafiEntryChange::Ipv6UnicastRedistributionDirect(op) => {
-                    apply_afi_safi_ipv6_redistribution(afi_safi_cfg, Protocol::DIRECT, op, event_queue)?;
+                    apply_afi_safi_ipv6_redistribution(afi_safi_cfg, RedistributionSource::Protocol(Protocol::DIRECT), op, event_queue)?;
                 }
                 GlobalAfiSafiEntryChange::Ipv6UnicastRedistributionStatic(op) => {
-                    apply_afi_safi_ipv6_redistribution(afi_safi_cfg, Protocol::STATIC, op, event_queue)?;
+                    apply_afi_safi_ipv6_redistribution(afi_safi_cfg, RedistributionSource::Protocol(Protocol::STATIC), op, event_queue)?;
                 }
                 GlobalAfiSafiEntryChange::Ipv6UnicastRedistributionProtocol(keys, change) => {
                     let op = match change {
                         GlobalAfiSafiIpv6UnicastRedistributionProtocolChange::Create => ConfigOp::Create,
                         GlobalAfiSafiIpv6UnicastRedistributionProtocolChange::Delete => ConfigOp::Delete,
                     };
-                    apply_afi_safi_ipv6_redistribution(afi_safi_cfg, keys.r#type, op, event_queue)?;
+                    apply_afi_safi_ipv6_redistribution(afi_safi_cfg, RedistributionSource::Instance(keys.r#type, keys.name.into()), op, event_queue)?;
                 }
             }
         }
@@ -525,30 +525,30 @@ fn apply_afi_safi(instance: &mut Instance, afi_safi: AfiSafi, change: GlobalAfiS
     Ok(())
 }
 
-fn apply_afi_safi_ipv4_redistribution(afi_safi_cfg: &mut InstanceAfiSafiCfg, protocol: Protocol, op: ConfigOp, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
+fn apply_afi_safi_ipv4_redistribution(afi_safi_cfg: &mut InstanceAfiSafiCfg, source: RedistributionSource, op: ConfigOp, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
     match op {
         ConfigOp::Create => {
-            afi_safi_cfg.redistribution.insert(protocol, Default::default());
-            event_queue.insert(Event::RedistributeIbusSub(protocol, AddressFamily::Ipv4));
+            afi_safi_cfg.redistribution.insert(source.clone(), Default::default());
+            event_queue.insert(Event::RedistributeIbusSub(source, AddressFamily::Ipv4));
         }
         ConfigOp::Delete => {
-            afi_safi_cfg.redistribution.remove(&protocol);
-            event_queue.insert(Event::RedistributeDelete(protocol, AddressFamily::Ipv4, AfiSafi::Ipv4Unicast));
+            afi_safi_cfg.redistribution.remove(&source);
+            event_queue.insert(Event::RedistributeDelete(source, AddressFamily::Ipv4, AfiSafi::Ipv4Unicast));
         }
     }
 
     Ok(())
 }
 
-fn apply_afi_safi_ipv6_redistribution(afi_safi_cfg: &mut InstanceAfiSafiCfg, protocol: Protocol, op: ConfigOp, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
+fn apply_afi_safi_ipv6_redistribution(afi_safi_cfg: &mut InstanceAfiSafiCfg, source: RedistributionSource, op: ConfigOp, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
     match op {
         ConfigOp::Create => {
-            afi_safi_cfg.redistribution.insert(protocol, Default::default());
-            event_queue.insert(Event::RedistributeIbusSub(protocol, AddressFamily::Ipv6));
+            afi_safi_cfg.redistribution.insert(source.clone(), Default::default());
+            event_queue.insert(Event::RedistributeIbusSub(source, AddressFamily::Ipv6));
         }
         ConfigOp::Delete => {
-            afi_safi_cfg.redistribution.remove(&protocol);
-            event_queue.insert(Event::RedistributeDelete(protocol, AddressFamily::Ipv6, AfiSafi::Ipv6Unicast));
+            afi_safi_cfg.redistribution.remove(&source);
+            event_queue.insert(Event::RedistributeDelete(source, AddressFamily::Ipv6, AfiSafi::Ipv6Unicast));
         }
     }
 
@@ -979,19 +979,19 @@ fn process_event(instance: &mut Instance, event: Event) {
                 afi_safi_update(nbr, &mut instance);
             }
         }
-        Event::RedistributeIbusSub(protocol, af) => {
-            instance.tx.ibus.route_redistribute_sub(protocol, Some(af));
+        Event::RedistributeIbusSub(source, af) => {
+            instance.tx.ibus.route_redistribute_sub(source, Some(af));
         }
-        Event::RedistributeDelete(protocol, af, afi_safi) => {
-            instance.tx.ibus.route_redistribute_unsub(protocol, Some(af));
+        Event::RedistributeDelete(source, af, afi_safi) => {
+            instance.tx.ibus.route_redistribute_unsub(source.clone(), Some(af));
 
             if let Some((mut instance, _)) = instance.as_up() {
                 match afi_safi {
                     AfiSafi::Ipv4Unicast => {
-                        redistribute_delete::<Ipv4Unicast>(&mut instance, protocol);
+                        redistribute_delete::<Ipv4Unicast>(&mut instance, &source);
                     }
                     AfiSafi::Ipv6Unicast => {
-                        redistribute_delete::<Ipv6Unicast>(&mut instance, protocol);
+                        redistribute_delete::<Ipv6Unicast>(&mut instance, &source);
                     }
                 }
             }
@@ -1071,7 +1071,7 @@ fn afi_safi_update(nbr: &mut Neighbor, instance: &mut InstanceUpView<'_>) {
     }
 }
 
-fn redistribute_delete<A>(instance: &mut InstanceUpView<'_>, protocol: Protocol)
+fn redistribute_delete<A>(instance: &mut InstanceUpView<'_>, source: &RedistributionSource)
 where
     A: crate::af::AddressFamily,
 {
@@ -1080,7 +1080,7 @@ where
         let Some(route) = &dest.redistribute else {
             continue;
         };
-        if route.origin != RouteOrigin::Protocol(protocol) {
+        if route.source != *source {
             continue;
         }
 

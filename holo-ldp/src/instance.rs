@@ -484,12 +484,12 @@ fn process_ibus_msg(
             ibus::rx::process_router_id_update(instance, router_id);
         }
         // Route redistribute update notification.
-        IbusMsg::RouteRedistributeAdd(msg) => {
-            ibus::rx::process_route_add(instance, msg);
+        IbusMsg::RouteRedistributeAdd { route, .. } => {
+            ibus::rx::process_route_add(instance, route);
         }
         // Route redistribute delete notification.
-        IbusMsg::RouteRedistributeDel(msg) => {
-            ibus::rx::process_route_del(instance, msg);
+        IbusMsg::RouteRedistributeDel { prefix, .. } => {
+            ibus::rx::process_route_del(instance, prefix);
         }
         // Ignore other events.
         _ => {}

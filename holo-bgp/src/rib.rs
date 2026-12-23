@@ -14,6 +14,7 @@ use std::time::Instant;
 use holo_utils::bgp::RouteType;
 use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::protocol::Protocol;
+use holo_utils::southbound::RedistributionSource;
 use prefix_trie::map::PrefixMap;
 use serde::{Deserialize, Serialize};
 
@@ -99,6 +100,7 @@ pub struct AdjRibOut {
 // Locally redistributed route (participates in the Decision Process).
 #[derive(Clone, Debug)]
 pub struct Redistribute {
+    pub source: RedistributionSource,
     pub origin: RouteOrigin,
     pub route_type: RouteType,
     pub attrs: Arc<RouteAttrs>,

@@ -104,9 +104,14 @@ module holo-routing {
         "Redistribution of static routes.";
     }
     list protocol {
-      key "type";
+      key "type name";
+      must "type != ancestor::rt:control-plane-protocol/rt:type"
+         + " or name != ancestor::rt:control-plane-protocol/rt:name" {
+        error-message
+          "A protocol instance can't redistribute its own routes.";
+      }
       description
-        "Redistribution of the routes of a routing protocol.";
+        "Redistribution of the routes of a routing protocol instance.";
       leaf type {
         type identityref {
           base rt:routing-protocol;
@@ -122,6 +127,15 @@ module holo-routing {
         }
         description
           "Type of the routing protocol.";
+      }
+      leaf name {
+        type leafref {
+          path "/rt:routing/rt:control-plane-protocols/"
+             + "rt:control-plane-protocol[rt:type=current()/../type]/"
+             + "rt:name";
+        }
+        description
+          "Name of the routing protocol instance.";
       }
     }
   }

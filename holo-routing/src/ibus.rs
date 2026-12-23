@@ -12,7 +12,7 @@ use holo_utils::ibus::{
 };
 use holo_utils::ip::{AddressFamily, IpNetworkKind, JointPrefixMapExt};
 use holo_utils::protocol::{InstanceId, Protocol};
-use holo_utils::southbound::{InterfaceFlags, RouteKeyMsg, RouteMsg};
+use holo_utils::southbound::{InterfaceFlags, RouteMsg};
 use ipnetwork::IpNetwork;
 
 use crate::Master;
@@ -154,30 +154,35 @@ pub(crate) fn process_msg(
         IbusMsg::BierPurge => {
             master.birt.entries.clear();
         }
-        IbusMsg::RouteRedistributeSub { protocol, af } => {
+        IbusMsg::RouteRedistributeSub { source, af } => {
             let sub = master.rib.subscriptions.entry(client.id).or_insert(
                 RedistributeSub {
-                    protocols: Default::default(),
+                    sources: Default::default(),
                     tx: client.tx,
                 },
             );
             if matches!(af, None | Some(AddressFamily::Ipv4)) {
-                sub.protocols.insert((AddressFamily::Ipv4, protocol));
+                sub.sources.insert((AddressFamily::Ipv4, source.clone()));
             }
             if matches!(af, None | Some(AddressFamily::Ipv6)) {
-                sub.protocols.insert((AddressFamily::Ipv6, protocol));
+                sub.sources.insert((AddressFamily::Ipv6, source.clone()));
             }
 
-            // Redistribute active routes of the requested protocol type.
-            let redistribute_prefix = |prefix, routes: &Vec<Route>| {
-                if let Some(best_route) = routes.iter().find(|route| {
-                    route.owner.protocol() == protocol
-                        && route.flags.contains(RouteFlags::ACTIVE)
-                        && !route.flags.contains(RouteFlags::REMOVED)
-                }) {
-                    notify_redistribute_add(sub, prefix, best_route);
-                }
-            };
+            // Redistribute active routes of the requested source.
+            let redistribute_prefix =
+                |prefix: IpNetwork, routes: &Vec<Route>| {
+                    let Some(best_route) = routes.iter().find(|route| {
+                        route.flags.contains(RouteFlags::ACTIVE)
+                            && !route.flags.contains(RouteFlags::REMOVED)
+                    }) else {
+                        return;
+                    };
+
+                    let af = prefix.address_family();
+                    if sub.source(af, &best_route.owner) == Some(&source) {
+                        notify_redistribute_add(sub, prefix, best_route);
+                    }
+                };
             if af.is_none_or(|af| af == AddressFamily::Ipv4) {
                 for (prefix, routes) in master.rib.ip.ipv4().iter() {
                     redistribute_prefix(prefix.into(), routes);
@@ -189,18 +194,18 @@ pub(crate) fn process_msg(
                 }
             }
         }
-        IbusMsg::RouteRedistributeUnsub { protocol, af } => {
+        IbusMsg::RouteRedistributeUnsub { source, af } => {
             if let hash_map::Entry::Occupied(mut o) =
                 master.rib.subscriptions.entry(client.id)
             {
                 let sub = o.get_mut();
                 if matches!(af, None | Some(AddressFamily::Ipv4)) {
-                    sub.protocols.remove(&(AddressFamily::Ipv4, protocol));
+                    sub.sources.remove(&(AddressFamily::Ipv4, source.clone()));
                 }
                 if matches!(af, None | Some(AddressFamily::Ipv6)) {
-                    sub.protocols.remove(&(AddressFamily::Ipv6, protocol));
+                    sub.sources.remove(&(AddressFamily::Ipv6, source));
                 }
-                if sub.protocols.is_empty() {
+                if sub.sources.is_empty() {
                     o.remove();
                 }
             }
@@ -337,15 +342,14 @@ pub(crate) fn notify_redistribute_add(
     prefix: IpNetwork,
     route: &Route,
 ) {
-    if !prefix.is_routable()
-        || !sub
-            .protocols
-            .contains(&(prefix.address_family(), route.owner.protocol()))
-    {
+    if !prefix.is_routable() {
         return;
     }
+    let Some(source) = sub.source(prefix.address_family(), &route.owner) else {
+        return;
+    };
 
-    let msg = RouteMsg {
+    let route = RouteMsg {
         protocol: route.owner.protocol(),
         kind: route.kind,
         prefix,
@@ -355,7 +359,10 @@ pub(crate) fn notify_redistribute_add(
         opaque_attrs: route.opaque_attrs,
         nexthops: route.nexthops.to_vec(),
     };
-    let msg = IbusMsg::RouteRedistributeAdd(msg);
+    let msg = IbusMsg::RouteRedistributeAdd {
+        source: source.clone(),
+        route,
+    };
     send(&sub.tx, msg);
 }
 
@@ -363,16 +370,19 @@ pub(crate) fn notify_redistribute_add(
 pub(crate) fn notify_redistribute_del(
     sub: &RedistributeSub,
     prefix: IpNetwork,
-    protocol: Protocol,
+    owner: &RouteOwner,
 ) {
-    if !prefix.is_routable()
-        || !sub.protocols.contains(&(prefix.address_family(), protocol))
-    {
+    if !prefix.is_routable() {
         return;
     }
+    let Some(source) = sub.source(prefix.address_family(), owner) else {
+        return;
+    };
 
-    let msg = RouteKeyMsg { protocol, prefix };
-    let msg = IbusMsg::RouteRedistributeDel(msg);
+    let msg = IbusMsg::RouteRedistributeDel {
+        source: source.clone(),
+        prefix,
+    };
     send(&sub.tx, msg);
 }
 

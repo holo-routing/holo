@@ -10,8 +10,7 @@ use std::sync::Mutex;
 use holo_utils::mpls::{Label, LabelManager};
 use holo_utils::protocol::Protocol;
 use holo_utils::southbound::{
-    AddressFlags, AddressMsg, InterfaceUpdateMsg, Nexthop, RouteKeyMsg,
-    RouteMsg,
+    AddressFlags, AddressMsg, InterfaceUpdateMsg, Nexthop, RouteMsg,
 };
 use ipnetwork::IpNetwork;
 use maplit::btreeset;
@@ -258,12 +257,11 @@ pub(crate) fn process_route_add(instance: &mut Instance, msg: RouteMsg) {
     process_new_fec(&mut instance, prefix);
 }
 
-pub(crate) fn process_route_del(instance: &mut Instance, msg: RouteKeyMsg) {
+pub(crate) fn process_route_del(instance: &mut Instance, prefix: IpNetwork) {
     let Some((instance, _, _)) = instance.as_up() else {
         return;
     };
 
-    let prefix = msg.prefix;
     if let Some(fec) = instance.state.fecs.get_mut(&prefix) {
         let old_fec_status = fec.is_operational();
 

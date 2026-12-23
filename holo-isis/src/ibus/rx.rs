@@ -15,9 +15,10 @@ use holo_utils::bfd;
 use holo_utils::bier::BierCfg;
 use holo_utils::ip::IpNetworkKind;
 use holo_utils::southbound::{
-    AddressMsg, InterfaceUpdateMsg, RouteKeyMsg, RouteMsg,
+    AddressMsg, InterfaceUpdateMsg, RedistributionSource, RouteMsg,
 };
 use holo_utils::sr::{MsdType, SrCfg};
+use ipnetwork::IpNetwork;
 
 use crate::adjacency::{AdjacencyEvent, AdjacencyState};
 use crate::error::Error;
@@ -146,8 +147,12 @@ pub(crate) fn process_addr_del(instance: &mut Instance, msg: AddressMsg) {
     }
 }
 
-pub(crate) fn process_route_add(instance: &mut Instance, msg: RouteMsg) {
-    let prefix = msg.prefix;
+pub(crate) fn process_route_add(
+    instance: &mut Instance,
+    source: RedistributionSource,
+    route: RouteMsg,
+) {
+    let prefix = route.prefix;
     if !prefix.is_routable() {
         return;
     }
@@ -155,18 +160,18 @@ pub(crate) fn process_route_add(instance: &mut Instance, msg: RouteMsg) {
     for level in instance.config.levels() {
         let routes = instance.system.routes.get_mut(level);
         if let Some(af_cfg) = instance.config.afs.get(&prefix.address_family())
-            && af_cfg.redistribution.contains_key(&(level, msg.protocol))
+            && af_cfg.redistribution.contains_key(&(level, source.clone()))
         {
             // Add the new route, replacing the old one if it exists.
             let route = RouteSys {
-                protocol: msg.protocol,
-                metric: msg.metric,
-                tag: msg.tag,
-                opaque_attrs: msg.opaque_attrs,
+                source: source.clone(),
+                metric: route.metric,
+                tag: route.tag,
+                opaque_attrs: route.opaque_attrs,
             };
             routes.insert(prefix, route);
         } else if routes.remove(&prefix).is_none() {
-            // This level doesn't redistribute from the new route's protocol,
+            // This level doesn't redistribute from the new route's source,
             // and had no old route to remove.
             continue;
         }
@@ -178,8 +183,11 @@ pub(crate) fn process_route_add(instance: &mut Instance, msg: RouteMsg) {
     }
 }
 
-pub(crate) fn process_route_del(instance: &mut Instance, msg: RouteKeyMsg) {
-    let prefix = msg.prefix;
+pub(crate) fn process_route_del(
+    instance: &mut Instance,
+    source: RedistributionSource,
+    prefix: IpNetwork,
+) {
     if !prefix.is_routable() {
         return;
     }
@@ -190,12 +198,14 @@ pub(crate) fn process_route_del(instance: &mut Instance, msg: RouteKeyMsg) {
     };
 
     // Iterate over levels where redistribution is enabled for this route's
-    // protocol.
+    // source.
     for level in instance
         .config
         .levels()
         .filter(|level| {
-            af_cfg.redistribution.contains_key(&(*level, msg.protocol))
+            af_cfg
+                .redistribution
+                .contains_key(&(*level, source.clone()))
         })
         .collect::<Vec<_>>()
     {

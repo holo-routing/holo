@@ -16,8 +16,8 @@ use holo_utils::ip::{AddressFamily, IpAddrExt, IpNetworkKind};
 use holo_utils::mpls::Label;
 use holo_utils::protocol::{InstanceId, Protocol};
 use holo_utils::southbound::{
-    LabelInstallMsg, LabelUninstallMsg, Nexthop, RouteKeyMsg, RouteKind,
-    RouteMsg, RouteOpaqueAttrs,
+    LabelInstallMsg, LabelUninstallMsg, Nexthop, RedistributionSource,
+    RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs,
 };
 use ipnetwork::IpNetwork;
 use prefix_trie::joint::map::JointPrefixMap;
@@ -96,7 +96,7 @@ pub struct NhtResolution {
 #[derive(Debug)]
 #[derive(new)]
 pub struct RedistributeSub {
-    pub protocols: BTreeSet<(AddressFamily, Protocol)>,
+    pub sources: BTreeSet<(AddressFamily, RedistributionSource)>,
     pub tx: IbusSender,
 }
 
@@ -354,11 +354,11 @@ impl Rib {
                 .map(|route| &*route.nexthops);
             let rib_prefix = self.ip.entry(prefix).or_default();
 
-            // Find the protocol of the old best route, if one exists.
-            let old_best_protocol = rib_prefix
+            // Find the owner of the old best route, if one exists.
+            let old_best_owner = rib_prefix
                 .iter()
                 .find(|route| route.flags.contains(RouteFlags::ACTIVE))
-                .map(|route| route.owner.protocol());
+                .map(|route| route.owner.clone());
 
             // Remove routes marked with the REMOVED flag.
             rib_prefix
@@ -416,18 +416,20 @@ impl Rib {
             }
 
             // Check if the old best route was replaced by a route of another
-            // protocol, or if no route can be used for this prefix anymore.
-            if let Some(old_best_protocol) = old_best_protocol
-                && best_protocol != Some(old_best_protocol)
+            // owner, or if no route can be used for this prefix anymore.
+            let best_owner = best_idx.map(|idx| &rib_prefix[idx].owner);
+            if let Some(old_best_owner) = old_best_owner
+                && best_owner.is_none_or(|owner| *owner != old_best_owner)
             {
                 // Uninstall the old best route from the dataplane, unless the
                 // new best route was installed in its place. Connected routes
                 // are never installed.
-                if old_best_protocol != Protocol::DIRECT
+                if old_best_owner.protocol() != Protocol::DIRECT
                     && best_protocol
                         .is_none_or(|protocol| protocol == Protocol::DIRECT)
                 {
-                    dataplane.ip_route_uninstall(&prefix, old_best_protocol);
+                    dataplane
+                        .ip_route_uninstall(&prefix, old_best_owner.protocol());
                 }
 
                 // Notify protocol instances about the deleted route.
@@ -438,16 +440,11 @@ impl Rib {
                     // Skip instances that got the new best route, as it
                     // replaces the deleted one.
                     .filter(|sub| {
-                        best_protocol.is_none_or(|protocol| {
-                            !sub.protocols.contains(&(af, protocol))
-                        })
+                        best_owner
+                            .is_none_or(|owner| sub.source(af, owner).is_none())
                     })
                 {
-                    ibus::notify_redistribute_del(
-                        sub,
-                        prefix,
-                        old_best_protocol,
-                    );
+                    ibus::notify_redistribute_del(sub, prefix, &old_best_owner);
                 }
             }
 
@@ -831,6 +828,32 @@ impl NhtResolution {
             && self.kind == route.kind
             && self.metric == route.metric
             && self.nexthops == route.nexthops
+    }
+}
+
+// ===== impl RedistributeSub =====
+
+impl RedistributeSub {
+    // Returns the source of the subscription that routes of the given address
+    // family and owner belong to, if any.
+    pub(crate) fn source(
+        &self,
+        af: AddressFamily,
+        owner: &RouteOwner,
+    ) -> Option<&RedistributionSource> {
+        self.sources
+            .iter()
+            .filter(|(source_af, _)| *source_af == af)
+            .map(|(_, source)| source)
+            .find(|source| match source {
+                RedistributionSource::Protocol(protocol) => {
+                    *protocol == owner.protocol()
+                }
+                RedistributionSource::Instance(protocol, name) => {
+                    *protocol == owner.protocol()
+                        && owner.instance_name() == Some(name.as_ref())
+                }
+            })
     }
 }
 

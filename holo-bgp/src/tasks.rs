@@ -58,6 +58,7 @@ pub mod messages {
         DefaultPolicyType, MatchSets, Policy, PolicyResult, PolicyType,
     };
     use holo_utils::socket::{TcpConnInfo, TcpStream, TlsStream};
+    use holo_utils::southbound::RedistributionSource;
     use ipnetwork::IpNetwork;
     use serde::{Deserialize, Serialize};
 
@@ -142,6 +143,7 @@ pub mod messages {
             },
             Redistribute {
                 afi_safi: AfiSafi,
+                source: RedistributionSource,
                 prefix: IpNetwork,
                 result: PolicyResult<RoutePolicyInfo>,
             },
@@ -240,6 +242,7 @@ pub mod messages {
             },
             Redistribute {
                 afi_safi: AfiSafi,
+                source: RedistributionSource,
                 prefix: IpNetwork,
                 route: RoutePolicyInfo,
                 #[serde(skip)]
@@ -651,6 +654,7 @@ pub(crate) fn policy_apply(
                     }
                     messages::output::PolicyApplyMsg::Redistribute {
                         afi_safi,
+                        source,
                         prefix,
                         route,
                         policies,
@@ -659,6 +663,7 @@ pub(crate) fn policy_apply(
                     } => {
                         policy::redistribute_apply(
                             afi_safi,
+                            source,
                             prefix,
                             route,
                             &policies,

@@ -18,7 +18,7 @@ use holo_utils::policy::{
     MetricModification, Policy, PolicyAction, PolicyCondition, PolicyResult,
     PolicyType,
 };
-use holo_utils::southbound::RouteOpaqueAttrs;
+use holo_utils::southbound::{RedistributionSource, RouteOpaqueAttrs};
 use ipnetwork::IpNetwork;
 use serde::{Deserialize, Serialize};
 use serde_with::skip_serializing_none;
@@ -123,6 +123,7 @@ pub(crate) fn neighbor_apply(
 // sends the resulting policy decision to the specified channel.
 pub(crate) fn redistribute_apply(
     afi_safi: AfiSafi,
+    source: RedistributionSource,
     prefix: IpNetwork,
     rpinfo: RoutePolicyInfo,
     policies: &[Arc<Policy>],
@@ -145,6 +146,7 @@ pub(crate) fn redistribute_apply(
     // Send the resulting policy decision to the specified channel.
     let _ = policy_resultp.send(PolicyResultMsg::Redistribute {
         afi_safi,
+        source,
         prefix,
         result,
     });

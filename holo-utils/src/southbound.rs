@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use bitflags::bitflags;
 use enum_as_inner::EnumAsInner;
@@ -156,6 +157,16 @@ pub struct RouteMsg {
 pub struct RouteKeyMsg {
     pub protocol: Protocol,
     pub prefix: IpNetwork,
+}
+
+// Source of the routes redistributed into a routing protocol.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Deserialize, Serialize)]
+pub enum RedistributionSource {
+    // Routes of a protocol, whichever instance they come from.
+    Protocol(Protocol),
+    // Routes of a protocol instance, given by its name.
+    Instance(Protocol, Arc<str>),
 }
 
 #[derive(Clone, Debug)]

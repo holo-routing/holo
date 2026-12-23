@@ -15,6 +15,7 @@ use holo_utils::ibus::IbusChannelsTx;
 use holo_utils::ip::{IpAddrKind, IpNetworkKind};
 use holo_utils::policy::{PolicyResult, PolicyType};
 use holo_utils::socket::{TcpConnInfo, TcpStream, TlsStream, TransportStream};
+use holo_utils::southbound::RedistributionSource;
 use ipnetwork::IpNetwork;
 use num_traits::FromPrimitive;
 
@@ -793,6 +794,7 @@ where
 
 pub(crate) fn process_redistribute_policy_import<A>(
     instance: &mut InstanceUpView<'_>,
+    source: RedistributionSource,
     prefix: IpNetwork,
     result: PolicyResult<RoutePolicyInfo>,
 ) -> Result<(), Error>
@@ -811,6 +813,7 @@ where
             // Update redistributed route in the RIB.
             let route_attrs = rib.attr_sets.get_route_attr_sets(&rpinfo.attrs);
             dest.redistribute = Some(Box::new(Redistribute {
+                source,
                 origin: rpinfo.origin,
                 route_type: RouteType::Internal,
                 attrs: route_attrs,

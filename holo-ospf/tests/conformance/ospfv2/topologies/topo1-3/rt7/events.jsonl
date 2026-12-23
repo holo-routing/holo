@@ -31,11 +31,7 @@
 {"Ibus":{"InterfaceAddressAdd":{"ifname":"eth-rt6","addr":"fe80::f06e:8fff:fe1f:2ca5/64","flags":""}}}
 {"Ibus":{"InterfaceUpd":{"ifname":"lo","ifindex":1,"mtu":65536,"flags":"LOOPBACK | OPERATIVE"}}}
 {"Ibus":{"InterfaceAddressAdd":{"ifname":"lo","addr":"2001:db8:1000::7/128","flags":""}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"direct","prefix":"7.7.7.7/32","distance":0,"metric":0,"tag":null,"nexthops":[{"Interface":{"ifindex":1}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"direct","prefix":"10.0.6.0/24","distance":0,"metric":0,"tag":null,"nexthops":[{"Interface":{"ifindex":2}}]}}}
 {"Protocol":{"LsaOrigEvent":{"event":{"NeighborTwoWayOrHigherChange":{"area_id":1,"iface_id":1}}}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"direct","prefix":"fe80::/64","distance":0,"metric":0,"tag":null,"nexthops":[{"Interface":{"ifindex":2}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"direct","prefix":"2001:db8:1000::7/128","distance":0,"metric":0,"tag":null,"nexthops":[{"Interface":{"ifindex":1}}]}}}
 {"Ibus":{"RouteMplsAdd":{"protocol":"ospfv2","label":16,"nexthops":[{"Address":{"ifindex":2,"addr":"10.0.6.6","labels":[3]}}],"route":null,"replace":false}}}
 {"Protocol":{"LsaOrigCheck":{"lsdb_key":{"Area":{"Id":1}},"options":"","lsa_id":"7.7.7.7","lsa_body":{"Router":{"flags":"","links":[{"link_type":"StubNetwork","link_id":"10.0.6.0","link_data":"255.255.255.0","metric":10},{"link_type":"StubNetwork","link_id":"7.7.7.7","link_data":"255.255.255.255","metric":0}]}}}}}
 {"Protocol":{"NetRxPacket":{"area_key":{"Id":1},"iface_key":{"Id":1},"src":"10.0.6.6","dst":"224.0.0.5","packet":{"Ok":{"DbDesc":{"hdr":{"pkt_type":"DbDesc","router_id":"6.6.6.6","area_id":"0.0.0.3"},"mtu":1500,"options":"O","dd_flags":"MS | M | I","dd_seq_no":117901064,"lsa_hdrs":[]}}}}}}
@@ -64,13 +60,9 @@
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv2","prefix":"0.0.0.0/0","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":2,"addr":"10.0.6.6","labels":[]}}]}}}
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv2","prefix":"6.6.6.6/32","distance":110,"metric":10,"tag":null,"nexthops":[{"Address":{"ifindex":2,"addr":"10.0.6.6","labels":[16060]}}]}}}
 {"Ibus":{"RouteMplsAdd":{"protocol":"ospfv2","label":16060,"nexthops":[{"Address":{"ifindex":2,"addr":"10.0.6.6","labels":[16060]}}],"route":null,"replace":true}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"0.0.0.0/0","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":2,"addr":"10.0.6.6","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv2","prefix":"6.6.6.6/32","distance":110,"metric":10,"tag":null,"nexthops":[{"Address":{"ifindex":2,"addr":"10.0.6.6","labels":[16060]}}]}}}
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv3","prefix":"::/0","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":2,"addr":"fe80::88d9:ff:fe73:671c","labels":[]}}]}}}
 {"Ibus":{"RouteIpAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::6/128","distance":110,"metric":10,"tag":null,"nexthops":[{"Address":{"ifindex":2,"addr":"fe80::88d9:ff:fe73:671c","labels":[16061]}}]}}}
 {"Ibus":{"RouteMplsAdd":{"protocol":"ospfv3","label":16061,"nexthops":[{"Address":{"ifindex":2,"addr":"fe80::88d9:ff:fe73:671c","labels":[16061]}}],"route":null,"replace":true}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv3","prefix":"::/0","distance":110,"metric":20,"tag":null,"nexthops":[{"Address":{"ifindex":2,"addr":"fe80::88d9:ff:fe73:671c","labels":[]}}]}}}
-{"Ibus":{"RouteRedistributeAdd":{"protocol":"ospfv3","prefix":"2001:db8:1000::6/128","distance":110,"metric":10,"tag":null,"nexthops":[{"Address":{"ifindex":2,"addr":"fe80::88d9:ff:fe73:671c","labels":[16061]}}]}}}
 {"Protocol":{"SpfDelayEvent":{"event":"LearnTimer"}}}
 {"Protocol":{"DelayedAck":{"area_key":{"Id":1},"iface_key":{"Id":1}}}}
 {"Protocol":{"NetRxPacket":{"area_key":{"Id":1},"iface_key":{"Id":1},"src":"10.0.6.6","dst":"224.0.0.5","packet":{"Ok":{"LsAck":{"hdr":{"pkt_type":"LsAck","router_id":"6.6.6.6","area_id":"0.0.0.3"},"lsa_hdrs":[{"age":1,"options":"","lsa_type":1,"lsa_id":"7.7.7.7","adv_rtr":"7.7.7.7","seq_no":2147483650,"cksum":21052,"length":60},{"age":1,"options":"","lsa_type":10,"lsa_id":"4.0.0.0","adv_rtr":"7.7.7.7","seq_no":2147483649,"cksum":9558,"length":52},{"age":1,"options":"","lsa_type":10,"lsa_id":"7.0.0.0","adv_rtr":"7.7.7.7","seq_no":2147483649,"cksum":6377,"length":44},{"age":1,"options":"","lsa_type":10,"lsa_id":"8.0.0.0","adv_rtr":"7.7.7.7","seq_no":2147483649,"cksum":38343,"length":48}]}}}}}}

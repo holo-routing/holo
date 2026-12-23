@@ -1,6 +1,6 @@
 {"RouterIdSub":{}}
 {"InterfaceSub":{"ifname":null,"af":null}}
-{"RouteRedistributeSub":{"protocol":"direct","af":"Ipv4"}}
+{"RouteRedistributeSub":{"source":{"Protocol":"direct"},"af":"Ipv4"}}
 {"NexthopTrack":{"addr":"10.0.6.6"}}
 {"RouteIpAdd":{"protocol":"bgp","prefix":"3.3.3.3/32","distance":20,"metric":0,"tag":null,"nexthops":[{"Recursive":{"addr":"10.0.6.6","labels":[],"resolved":[]}}]}}
 {"RouteIpAdd":{"protocol":"bgp","prefix":"6.6.6.6/32","distance":20,"metric":0,"tag":null,"nexthops":[{"Recursive":{"addr":"10.0.6.6","labels":[],"resolved":[]}}]}}

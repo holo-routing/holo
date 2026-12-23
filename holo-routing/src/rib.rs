@@ -132,7 +132,7 @@ impl Rib {
             msg.kind
         };
 
-        let rib_prefix = self.prefix_entry(msg.prefix);
+        let rib_prefix = self.ip.entry(msg.prefix).or_default();
 
         // Find the owner's existing route to the prefix, if any.
         //
@@ -140,42 +140,31 @@ impl Rib {
         // protocol can have a route to the prefix too. Neither can the
         // distance, as it can change between updates, like when the best BGP
         // path moves from an external peer to an internal one.
-        let (idx, route) =
-            match rib_prefix.iter().position(|route| route.owner == owner) {
-                Some(idx) => {
-                    // Update the existing IP route with the new information.
-                    let mut route = rib_prefix.remove(idx);
-                    route.kind = kind;
-                    route.distance = msg.distance;
-                    route.metric = msg.metric;
-                    route.tag = msg.tag;
-                    route.opaque_attrs = msg.opaque_attrs;
-                    route.nexthops = nexthops;
-                    route.owner_nexthops = None;
-                    route.last_updated = Utc::now();
-                    route.flags.remove(RouteFlags::REMOVED);
-                    (idx, route)
-                }
-                None => (
-                    rib_prefix.len(),
-                    Route::new(
-                        owner,
-                        kind,
-                        msg.distance,
-                        msg.metric,
-                        msg.tag,
-                        msg.opaque_attrs,
-                        nexthops,
-                    ),
-                ),
-            };
-
-        // Put the route back where it was, or at the end if it's new, then
-        // sort the list by distance. The sort keeps routes with the same
-        // distance in their order, so when routes tie the one ahead stays
-        // ahead, and updating a route doesn't change that.
-        rib_prefix.insert(idx, route);
-        rib_prefix.sort_by_key(|route| route.distance);
+        match rib_prefix.iter_mut().find(|route| route.owner == owner) {
+            Some(route) => {
+                // Update the existing IP route with the new information.
+                route.kind = kind;
+                route.distance = msg.distance;
+                route.metric = msg.metric;
+                route.tag = msg.tag;
+                route.opaque_attrs = msg.opaque_attrs;
+                route.nexthops = nexthops;
+                route.owner_nexthops = None;
+                route.last_updated = Utc::now();
+                route.flags.remove(RouteFlags::REMOVED);
+            }
+            None => {
+                rib_prefix.push(Route::new(
+                    owner,
+                    kind,
+                    msg.distance,
+                    msg.metric,
+                    msg.tag,
+                    msg.opaque_attrs,
+                    nexthops,
+                ));
+            }
+        }
 
         // Add IP route to the update queue.
         self.ip_update_queue_add(msg.prefix);
@@ -211,7 +200,7 @@ impl Rib {
         prefix: IpNetwork,
         ifindex: u32,
     ) {
-        let rib_prefix = self.prefix_entry(prefix);
+        let rib_prefix = self.ip.entry(prefix).or_default();
         match rib_prefix
             .iter_mut()
             .find(|route| route.is_connected_via(ifindex))
@@ -228,7 +217,6 @@ impl Rib {
                     RouteOpaqueAttrs::None,
                     [Nexthop::Interface { ifindex }].into(),
                 ));
-                rib_prefix.sort_by_key(|route| route.distance);
             }
         }
 
@@ -376,6 +364,19 @@ impl Rib {
             rib_prefix
                 .retain(|route| !route.flags.contains(RouteFlags::REMOVED));
 
+            // Sort the routes by distance. Ties are broken by protocol, and
+            // then by instance name, so that the order doesn't depend on when
+            // the routes were added. The metrics aren't used, as they can't be
+            // compared between instances.
+            rib_prefix.sort_by(|a, b| {
+                a.distance
+                    .cmp(&b.distance)
+                    .then_with(|| a.owner.protocol().cmp(&b.owner.protocol()))
+                    .then_with(|| {
+                        a.owner.instance_name().cmp(&b.owner.instance_name())
+                    })
+            });
+
             // Select the best route for this prefix: the first one, as they're
             // sorted by distance, that can be used to reach it.
             let best_idx =
@@ -512,13 +513,6 @@ impl Rib {
             ibus::notify_nht_update(*addr, nhte);
         }
         self.nht = nht;
-    }
-
-    // Returns RIB entry associated to the given IP prefix.
-    //
-    // The returned list of routes is sorted by administrative distance.
-    fn prefix_entry(&mut self, prefix: IpNetwork) -> &mut Vec<Route> {
-        self.ip.entry(prefix).or_default()
     }
 
     // Returns the route to the given IP address, along with its prefix: the
@@ -797,6 +791,14 @@ impl RouteOwner {
             RouteOwner::Connected => Protocol::DIRECT,
             RouteOwner::Static => Protocol::STATIC,
             RouteOwner::Instance { id, .. } => id.protocol,
+        }
+    }
+
+    // Returns the name of the protocol instance, if the owner is one.
+    pub(crate) fn instance_name(&self) -> Option<&str> {
+        match self {
+            RouteOwner::Instance { id, .. } => Some(&id.name),
+            RouteOwner::Connected | RouteOwner::Static => None,
         }
     }
 

@@ -42,6 +42,21 @@ module holo-ietf-routing-deviations {
   }
 
   /*
+   * Type changes
+   */
+
+  deviation "/rt:routing/rt:ribs/rt:rib/rt:routes/rt:route/rt:source-protocol" {
+    description
+      "Accepts any control-plane protocol, as MPLS routes can come from
+       LDP, which isn't defined as a routing protocol.";
+    deviate replace {
+      type identityref {
+        base rt:control-plane-protocol;
+      }
+    }
+  }
+
+  /*
    * Not supported nodes
    */
 

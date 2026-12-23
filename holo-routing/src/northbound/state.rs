@@ -159,7 +159,7 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::routes::route::Route<'a> {
         // TODO: multiple unimplemented fields.
         Self {
             route_preference: (!dest.is_label()).then_some(route.distance),
-            source_protocol: (!dest.is_label()).then_some(route.owner.protocol()),
+            source_protocol: Some(route.owner.protocol()),
             active: route.flags.contains(RouteFlags::ACTIVE).then_some(()),
             last_updated: Some(route.last_updated),
             v4ur_destination_prefix: dest.as_ipv4().copied(),

@@ -11,13 +11,13 @@ use holo_utils::ibus::{
     IbusChannelsTx, IbusClient, IbusClientId, IbusMsg, IbusSender,
 };
 use holo_utils::ip::{AddressFamily, IpNetworkKind, JointPrefixMapExt};
-use holo_utils::protocol::Protocol;
+use holo_utils::protocol::{InstanceId, Protocol};
 use holo_utils::southbound::{InterfaceFlags, RouteKeyMsg, RouteMsg};
 use ipnetwork::IpNetwork;
 
+use crate::Master;
 use crate::northbound::configuration;
-use crate::rib::{NhtEntry, RedistributeSub, Route, RouteFlags};
-use crate::{InstanceId, Master};
+use crate::rib::{NhtEntry, RedistributeSub, Route, RouteFlags, RouteOwner};
 
 // ===== global functions =====
 
@@ -115,19 +115,35 @@ pub(crate) fn process_msg(
         }
         IbusMsg::RouteIpAdd(msg) => {
             // Add route to the RIB.
-            master.rib.ip_route_add(msg, client.id);
+            if let Some(id) = client.instance {
+                let client_id = client.id;
+                let owner = RouteOwner::Instance { id, client_id };
+                master.rib.ip_route_add(msg, owner);
+            }
         }
         IbusMsg::RouteIpDel(msg) => {
             // Remove route from the RIB.
-            master.rib.ip_route_del(msg, client.id);
+            if let Some(id) = client.instance {
+                let client_id = client.id;
+                let owner = RouteOwner::Instance { id, client_id };
+                master.rib.ip_route_del(msg, owner);
+            }
         }
         IbusMsg::RouteMplsAdd(msg) => {
             // Add MPLS route to the LIB.
-            master.rib.mpls_route_add(msg, client.id);
+            if let Some(id) = client.instance {
+                let client_id = client.id;
+                let owner = RouteOwner::Instance { id, client_id };
+                master.rib.mpls_route_add(msg, owner);
+            }
         }
         IbusMsg::RouteMplsDel(msg) => {
             // Remove MPLS route from the LIB.
-            master.rib.mpls_route_del(msg, client.id);
+            if let Some(id) = client.instance {
+                let client_id = client.id;
+                let owner = RouteOwner::Instance { id, client_id };
+                master.rib.mpls_route_del(msg, owner);
+            }
         }
         IbusMsg::RouteBierAdd(msg) => {
             master.birt.bier_nbr_add(msg);
@@ -155,7 +171,7 @@ pub(crate) fn process_msg(
             // Redistribute active routes of the requested protocol type.
             let redistribute_prefix = |prefix, routes: &Vec<Route>| {
                 if let Some(best_route) = routes.iter().find(|route| {
-                    route.protocol == protocol
+                    route.owner.protocol() == protocol
                         && route.flags.contains(RouteFlags::ACTIVE)
                         && !route.flags.contains(RouteFlags::REMOVED)
                 }) {
@@ -227,7 +243,12 @@ pub(crate) fn process_notification_msg(master: &mut Master, msg: IbusMsg) {
                         })
                     })
                 {
-                    configuration::static_route_update(master, *prefix, route);
+                    configuration::static_route_update(
+                        &mut master.rib,
+                        &master.interfaces,
+                        *prefix,
+                        route,
+                    );
                 }
             }
         }
@@ -282,7 +303,12 @@ pub(crate) fn process_notification_msg(master: &mut Master, msg: IbusMsg) {
                         .any(|nexthop| nexthop.recursive_addr() == Some(addr))
                 })
             {
-                configuration::static_route_update(master, *prefix, route);
+                configuration::static_route_update(
+                    &mut master.rib,
+                    &master.interfaces,
+                    *prefix,
+                    route,
+                );
             }
         }
         // Ignore other events.
@@ -297,7 +323,7 @@ pub(crate) fn disconnect(master: &mut Master, id: IbusClientId) {
         nhte.subscriptions.remove(&id);
         !nhte.subscriptions.is_empty()
     });
-    master.rib.route_remove_all_by_owner(id);
+    master.rib.route_remove_all_by_client(id);
 }
 
 // Requests information about all interfaces addresses.
@@ -314,13 +340,13 @@ pub(crate) fn notify_redistribute_add(
     if !prefix.is_routable()
         || !sub
             .protocols
-            .contains(&(prefix.address_family(), route.protocol))
+            .contains(&(prefix.address_family(), route.owner.protocol()))
     {
         return;
     }
 
     let msg = RouteMsg {
-        protocol: route.protocol,
+        protocol: route.owner.protocol(),
         kind: route.kind,
         prefix,
         distance: route.distance,

@@ -128,7 +128,7 @@ impl Dataplane for LinuxDataplane {
         interfaces: &Interfaces,
     ) {
         // Create netlink message.
-        let protocol = netlink_protocol(route.protocol);
+        let protocol = netlink_protocol(route.owner.protocol());
         let af = match prefix {
             IpNetwork::V4(_) => AddressFamily::Inet,
             IpNetwork::V6(_) => AddressFamily::Inet6,
@@ -185,7 +185,7 @@ impl Dataplane for LinuxDataplane {
             bottom_of_stack: true,
             ttl: 0,
         };
-        let protocol = netlink_protocol(route.protocol);
+        let protocol = netlink_protocol(route.owner.protocol());
         let nexthops = netlink_nexthops(
             AddressFamily::Mpls,
             route.nexthops.iter(),

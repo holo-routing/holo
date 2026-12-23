@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, hash_map};
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use bitflags::bitflags;
 use chrono::{DateTime, Utc};
@@ -13,7 +14,7 @@ use derive_new::new;
 use holo_utils::ibus::{IbusClient, IbusClientId, IbusSender};
 use holo_utils::ip::{AddressFamily, IpAddrExt, IpNetworkKind};
 use holo_utils::mpls::Label;
-use holo_utils::protocol::Protocol;
+use holo_utils::protocol::{InstanceId, Protocol};
 use holo_utils::southbound::{
     LabelInstallMsg, LabelUninstallMsg, Nexthop, RouteKeyMsg, RouteKind,
     RouteMsg, RouteOpaqueAttrs,
@@ -43,10 +44,7 @@ pub struct Rib {
 
 #[derive(Clone, Debug)]
 pub struct Route {
-    pub protocol: Protocol,
-    // Client that added the route. Connected routes have none, as the RIB
-    // adds them itself.
-    pub owner: Option<IbusClientId>,
+    pub owner: RouteOwner,
     pub kind: RouteKind,
     pub distance: u32,
     pub metric: u32,
@@ -58,6 +56,17 @@ pub struct Route {
     pub owner_nexthops: Option<Box<[Nexthop]>>,
     pub last_updated: DateTime<Utc>,
     pub flags: RouteFlags,
+}
+
+// Where a route comes from.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RouteOwner {
+    Connected,
+    Static,
+    Instance {
+        id: Arc<InstanceId>,
+        client_id: IbusClientId,
+    },
 }
 
 bitflags! {
@@ -108,7 +117,7 @@ impl Rib {
     }
 
     // Adds IP route to the RIB.
-    pub(crate) fn ip_route_add(&mut self, msg: RouteMsg, owner: IbusClientId) {
+    pub(crate) fn ip_route_add(&mut self, msg: RouteMsg, owner: RouteOwner) {
         let (nexthops, resolving_kind) =
             self.resolve_nexthops(Some(msg.prefix), msg.nexthops);
 
@@ -125,44 +134,41 @@ impl Rib {
 
         let rib_prefix = self.prefix_entry(msg.prefix);
 
-        // Find the client's existing route to the prefix, if any.
+        // Find the owner's existing route to the prefix, if any.
         //
         // The protocol can't identify it, as other instances of the same
         // protocol can have a route to the prefix too. Neither can the
         // distance, as it can change between updates, like when the best BGP
         // path moves from an external peer to an internal one.
-        let (idx, route) = match rib_prefix
-            .iter()
-            .position(|route| route.owner == Some(owner))
-        {
-            Some(idx) => {
-                // Update the existing IP route with the new information.
-                let mut route = rib_prefix.remove(idx);
-                route.kind = kind;
-                route.distance = msg.distance;
-                route.metric = msg.metric;
-                route.tag = msg.tag;
-                route.opaque_attrs = msg.opaque_attrs;
-                route.nexthops = nexthops;
-                route.owner_nexthops = None;
-                route.last_updated = Utc::now();
-                route.flags.remove(RouteFlags::REMOVED);
-                (idx, route)
-            }
-            None => (
-                rib_prefix.len(),
-                Route::new(
-                    msg.protocol,
-                    Some(owner),
-                    kind,
-                    msg.distance,
-                    msg.metric,
-                    msg.tag,
-                    msg.opaque_attrs,
-                    nexthops,
+        let (idx, route) =
+            match rib_prefix.iter().position(|route| route.owner == owner) {
+                Some(idx) => {
+                    // Update the existing IP route with the new information.
+                    let mut route = rib_prefix.remove(idx);
+                    route.kind = kind;
+                    route.distance = msg.distance;
+                    route.metric = msg.metric;
+                    route.tag = msg.tag;
+                    route.opaque_attrs = msg.opaque_attrs;
+                    route.nexthops = nexthops;
+                    route.owner_nexthops = None;
+                    route.last_updated = Utc::now();
+                    route.flags.remove(RouteFlags::REMOVED);
+                    (idx, route)
+                }
+                None => (
+                    rib_prefix.len(),
+                    Route::new(
+                        owner,
+                        kind,
+                        msg.distance,
+                        msg.metric,
+                        msg.tag,
+                        msg.opaque_attrs,
+                        nexthops,
+                    ),
                 ),
-            ),
-        };
+            };
 
         // Put the route back where it was, or at the end if it's new, then
         // sort the list by distance. The sort keeps routes with the same
@@ -176,19 +182,14 @@ impl Rib {
     }
 
     // Removes IP route from the RIB.
-    pub(crate) fn ip_route_del(
-        &mut self,
-        msg: RouteKeyMsg,
-        owner: IbusClientId,
-    ) {
+    pub(crate) fn ip_route_del(&mut self, msg: RouteKeyMsg, owner: RouteOwner) {
         let Some(rib_prefix) = self.ip.get_mut(&msg.prefix) else {
             return;
         };
 
-        // Find IP route entry from the same client.
-        if let Some(route) = rib_prefix
-            .iter_mut()
-            .find(|route| route.owner == Some(owner))
+        // Find IP route entry from the same owner.
+        if let Some(route) =
+            rib_prefix.iter_mut().find(|route| route.owner == owner)
         {
             // Mark IP route as removed.
             route.flags.insert(RouteFlags::REMOVED);
@@ -219,8 +220,7 @@ impl Rib {
             Some(route) => route.flags.remove(RouteFlags::REMOVED),
             None => {
                 rib_prefix.push(Route::new(
-                    Protocol::DIRECT,
-                    None,
+                    RouteOwner::Connected,
                     RouteKind::Unicast,
                     0,
                     0,
@@ -264,13 +264,12 @@ impl Rib {
     pub(crate) fn mpls_route_add(
         &mut self,
         msg: LabelInstallMsg,
-        owner: IbusClientId,
+        owner: RouteOwner,
     ) {
         // MPLS routes are always unicast, so the resolving kind goes unused.
         let (nexthops, _) = self.resolve_nexthops(None, msg.nexthops);
         let route = Route::new(
-            msg.protocol,
-            Some(owner),
+            owner,
             RouteKind::Unicast,
             0,
             0,
@@ -295,13 +294,13 @@ impl Rib {
     pub(crate) fn mpls_route_del(
         &mut self,
         msg: LabelUninstallMsg,
-        owner: IbusClientId,
+        owner: RouteOwner,
     ) {
         // Find MPLS route entry.
         let Some(route) = self.mpls.get_mut(&msg.label) else {
             return;
         };
-        if route.owner != Some(owner) {
+        if route.owner != owner {
             return;
         }
 
@@ -371,7 +370,7 @@ impl Rib {
             let old_best_protocol = rib_prefix
                 .iter()
                 .find(|route| route.flags.contains(RouteFlags::ACTIVE))
-                .map(|route| route.protocol);
+                .map(|route| route.owner.protocol());
 
             // Remove routes marked with the REMOVED flag.
             rib_prefix
@@ -381,7 +380,8 @@ impl Rib {
             // sorted by distance, that can be used to reach it.
             let best_idx =
                 rib_prefix.iter().position(|route| route.is_usable());
-            let best_protocol = best_idx.map(|idx| rib_prefix[idx].protocol);
+            let best_protocol =
+                best_idx.map(|idx| rib_prefix[idx].owner.protocol());
 
             // (Re)install the best route, if any.
             for (idx, route) in rib_prefix.iter_mut().enumerate() {
@@ -393,7 +393,7 @@ impl Rib {
                     route.relabel(ftn_nexthops);
 
                     // Install the route in the dataplane.
-                    if route.protocol != Protocol::DIRECT {
+                    if route.owner.protocol() != Protocol::DIRECT {
                         dataplane.ip_route_install(&prefix, route, interfaces);
                     }
 
@@ -404,7 +404,7 @@ impl Rib {
                 } else {
                     // Connected routes to the same prefix are all active at the
                     // same time.
-                    let active = route.protocol == Protocol::DIRECT
+                    let active = route.owner.protocol() == Protocol::DIRECT
                         && best_protocol == Some(Protocol::DIRECT)
                         && route.is_usable();
                     route.flags.set(RouteFlags::ACTIVE, active);
@@ -465,7 +465,7 @@ impl Rib {
             // Check if the route was marked for removal.
             if route.flags.contains(RouteFlags::REMOVED) {
                 // Uninstall the MPLS route from the dataplane.
-                dataplane.mpls_route_uninstall(label, route.protocol);
+                dataplane.mpls_route_uninstall(label, route.owner.protocol());
 
                 // Effectively remove the MPLS route.
                 self.mpls.remove(&label);
@@ -477,7 +477,7 @@ impl Rib {
             if route.is_usable() {
                 dataplane.mpls_route_install(label, route, interfaces);
             } else {
-                dataplane.mpls_route_uninstall(label, route.protocol);
+                dataplane.mpls_route_uninstall(label, route.owner.protocol());
             }
         }
 
@@ -583,7 +583,7 @@ impl Rib {
                     if let Some((_, route)) =
                         self.prefix_longest_match(addr, prefix)
                     {
-                        if route.protocol == Protocol::DIRECT
+                        if route.owner.protocol() == Protocol::DIRECT
                             && let Some(Nexthop::Interface { ifindex }) =
                                 route.nexthops.first()
                         {
@@ -626,11 +626,14 @@ impl Rib {
     }
 
     // Removes all IP and MPLS routes installed by the given client.
-    pub(crate) fn route_remove_all_by_owner(&mut self, owner: IbusClientId) {
+    pub(crate) fn route_remove_all_by_client(
+        &mut self,
+        client_id: IbusClientId,
+    ) {
         // Remove all IP routes owned by the given client.
         for (prefix, rib_prefix) in self.ip.iter_mut() {
             for route in rib_prefix.iter_mut() {
-                if route.owner == Some(owner) {
+                if route.owner.client_id() == Some(client_id) {
                     route.flags.insert(RouteFlags::REMOVED);
                     self.ip_update_queue.insert(prefix);
                 }
@@ -639,7 +642,7 @@ impl Rib {
 
         // Remove all MPLS routes owned by the given client.
         for (label, route) in &mut self.mpls {
-            if route.owner == Some(owner) {
+            if route.owner.client_id() == Some(client_id) {
                 route.flags.insert(RouteFlags::REMOVED);
                 self.mpls_update_queue.insert(*label);
             }
@@ -648,10 +651,9 @@ impl Rib {
         // Remove all FTN entries corresponding to labels owned by the given
         // client, and install the prefixes' routes again without the labels.
         self.ftn.retain(|prefix, label| {
-            let keep = self
-                .mpls
-                .get(label)
-                .is_some_and(|route| route.owner != Some(owner));
+            let keep = self.mpls.get(label).is_some_and(|route| {
+                route.owner.client_id() != Some(client_id)
+            });
             if !keep {
                 self.ip_update_queue.insert(*prefix);
             }
@@ -667,13 +669,13 @@ impl Rib {
                 .iter()
                 .find(|route| route.flags.contains(RouteFlags::ACTIVE))
                 // Connected routes are owned by the kernel.
-                .filter(|route| route.protocol != Protocol::DIRECT)
+                .filter(|route| route.owner.protocol() != Protocol::DIRECT)
             {
-                dataplane.ip_route_uninstall(&prefix, route.protocol);
+                dataplane.ip_route_uninstall(&prefix, route.owner.protocol());
             }
         }
         for (label, route) in &self.mpls {
-            dataplane.mpls_route_uninstall(*label, route.protocol);
+            dataplane.mpls_route_uninstall(*label, route.owner.protocol());
         }
     }
 }
@@ -682,8 +684,7 @@ impl Rib {
 
 impl Route {
     fn new(
-        protocol: Protocol,
-        owner: Option<IbusClientId>,
+        owner: RouteOwner,
         kind: RouteKind,
         distance: u32,
         metric: u32,
@@ -692,7 +693,6 @@ impl Route {
         nexthops: Box<[Nexthop]>,
     ) -> Route {
         Route {
-            protocol,
             owner,
             kind,
             distance,
@@ -751,7 +751,7 @@ impl Route {
     // Returns whether the route is the connected route through the given
     // interface.
     fn is_connected_via(&self, ifindex: u32) -> bool {
-        self.protocol == Protocol::DIRECT
+        self.owner == RouteOwner::Connected
             && self.nexthops.contains(&Nexthop::Interface { ifindex })
     }
 
@@ -788,13 +788,34 @@ impl Route {
     }
 }
 
+// ===== impl RouteOwner =====
+
+impl RouteOwner {
+    // Returns the protocol of the owner.
+    pub(crate) fn protocol(&self) -> Protocol {
+        match self {
+            RouteOwner::Connected => Protocol::DIRECT,
+            RouteOwner::Static => Protocol::STATIC,
+            RouteOwner::Instance { id, .. } => id.protocol,
+        }
+    }
+
+    // Returns the ibus client ID of the owner, if any.
+    fn client_id(&self) -> Option<IbusClientId> {
+        match self {
+            RouteOwner::Instance { client_id, .. } => Some(*client_id),
+            RouteOwner::Connected | RouteOwner::Static => None,
+        }
+    }
+}
+
 // ===== impl NhtResolution =====
 
 impl NhtResolution {
     fn new(prefix: IpNetwork, route: &Route) -> Self {
         NhtResolution {
             prefix,
-            protocol: route.protocol,
+            protocol: route.owner.protocol(),
             kind: route.kind,
             metric: route.metric,
             nexthops: route.nexthops.clone(),
@@ -804,7 +825,7 @@ impl NhtResolution {
     // Returns whether the given route has the same protocol, kind, metric
     // and nexthops as the one recorded.
     fn matches(&self, route: &Route) -> bool {
-        self.protocol == route.protocol
+        self.protocol == route.owner.protocol()
             && self.kind == route.kind
             && self.metric == route.metric
             && self.nexthops == route.nexthops

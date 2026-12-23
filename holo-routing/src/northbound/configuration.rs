@@ -15,7 +15,7 @@ use holo_utils::bier::{BfrId, BierBift, BierBiftCfg, BierCfgEvent, BierEncapsula
 use holo_utils::ibus::IbusMsg;
 use holo_utils::ip::{AddressFamily, IpNetworkKind};
 use holo_utils::mpls::LabelRange;
-use holo_utils::protocol::Protocol;
+use holo_utils::protocol::{InstanceId, Protocol};
 use holo_utils::southbound::{InterfaceFlags, Nexthop, NexthopSpecial, RouteKeyMsg, RouteKind, RouteMsg, RouteOpaqueAttrs};
 use holo_utils::sr::{PrefixSidAlgo, SidLastHopBehavior, SrCfgEvent, SrCfgPrefixSid};
 use holo_utils::yang::{DataNodeRefExt, DataTreeExt};
@@ -24,6 +24,7 @@ use ipnetwork::IpNetwork;
 use tokio::sync::mpsc;
 use yang5::data::DataTree;
 
+use crate::interface::Interfaces;
 use crate::northbound::REGEX_PROTOCOLS;
 use crate::northbound::yang_gen::config::{
     self, BierBiftBirtBitstringlengthBfrNbrChange, BierBiftBirtBitstringlengthBfrNbrEntryChange, BierBiftBirtBitstringlengthChange, BierBiftBirtBitstringlengthEntryChange, BierBiftChange, BierBiftEntryChange, BierSubDomainChange,
@@ -34,7 +35,8 @@ use crate::northbound::yang_gen::config::{
     SegmentRoutingSrMplsBindingsConnectedPrefixSidMapConnectedPrefixSidEntryChange, SegmentRoutingSrMplsSrgbChange, SegmentRoutingSrMplsSrlbChange,
 };
 use crate::northbound::yang_gen::routing::bier;
-use crate::{InstanceHandle, InstanceId, Master};
+use crate::rib::{Rib, RouteOwner};
+use crate::{InstanceHandle, Master};
 
 #[derive(Debug)]
 pub enum Resource {
@@ -635,17 +637,14 @@ fn process_event(master: &mut Master, event: Event) {
         }
         Event::StaticRouteUpdate(prefix) => {
             let route = master.static_routes.get(&prefix).unwrap();
-            static_route_update(master, prefix, route);
+            static_route_update(&mut master.rib, &master.interfaces, prefix, route);
         }
         Event::StaticRouteDelete(prefix) => {
-            // Prepare message.
             let msg = RouteKeyMsg {
                 protocol: Protocol::STATIC,
                 prefix,
             };
-
-            // Send message.
-            master.ibus_tx.route_ip_del(msg);
+            master.rib.ip_route_del(msg, RouteOwner::Static);
         }
         Event::StaticRouteNhtUpdate => {
             // Track the addresses of the nexthops resolved through the RIB,
@@ -798,7 +797,7 @@ fn instance_stop(master: &mut Master, protocol: Protocol, name: String) {
                     protocol: Protocol::STATIC,
                     prefix,
                 };
-                master.ibus_tx.route_ip_del(msg);
+                master.rib.ip_route_del(msg, RouteOwner::Static);
             }
             while let Some(addr) = master.static_nht.pop_first() {
                 master.ibus_tx.nexthop_untrack(addr);
@@ -815,11 +814,11 @@ fn instance_stop(master: &mut Master, protocol: Protocol, name: String) {
 // Returns the nexthop of a static route, or nothing if it isn't valid:
 // - Interface, with or without an address: the interface must be operative.
 // - Address only: the address must be resolvable through the RIB.
-fn static_nexthop_get(master: &Master, nexthop: &StaticRouteNexthop) -> Option<Nexthop> {
+fn static_nexthop_get(rib: &Rib, interfaces: &Interfaces, nexthop: &StaticRouteNexthop) -> Option<Nexthop> {
     // The RIB resolves the address of a nexthop without an interface. The
     // address is reachable if nexthop tracking found a route to it.
     if let Some(addr) = nexthop.recursive_addr() {
-        let reachable = master.rib.nht.get(&addr).is_some_and(|nhte| nhte.resolution.is_some());
+        let reachable = rib.nht.get(&addr).is_some_and(|nhte| nhte.resolution.is_some());
         return reachable.then(|| Nexthop::Recursive {
             addr,
             labels: Default::default(),
@@ -828,7 +827,7 @@ fn static_nexthop_get(master: &Master, nexthop: &StaticRouteNexthop) -> Option<N
     }
 
     let ifname = nexthop.ifname.as_ref()?;
-    let iface = master.interfaces.get_by_name(ifname)?;
+    let iface = interfaces.get_by_name(ifname)?;
     if !iface.flags.contains(InterfaceFlags::OPERATIVE) {
         return None;
     }
@@ -933,17 +932,17 @@ impl Provider for Master {
 
 // Updates the RIB with the given static route, using only its valid nexthops.
 // The route is removed if it has none.
-pub(crate) fn static_route_update(master: &Master, prefix: IpNetwork, route: &StaticRoute) {
+pub(crate) fn static_route_update(rib: &mut Rib, interfaces: &Interfaces, prefix: IpNetwork, route: &StaticRoute) {
     // Get nexthops.
     let mut kind = RouteKind::Unicast;
     let mut nexthops = Vec::new();
-    if let Some(nexthop) = static_nexthop_get(master, &route.nexthop_single) {
+    if let Some(nexthop) = static_nexthop_get(rib, interfaces, &route.nexthop_single) {
         nexthops.push(nexthop);
     }
     if let Some(special) = route.nexthop_special {
         kind = special.into();
     }
-    for nexthop in route.nexthop_list.values().filter_map(|nexthop| static_nexthop_get(master, nexthop)) {
+    for nexthop in route.nexthop_list.values().filter_map(|nexthop| static_nexthop_get(rib, interfaces, nexthop)) {
         nexthops.push(nexthop);
     }
 
@@ -953,11 +952,11 @@ pub(crate) fn static_route_update(master: &Master, prefix: IpNetwork, route: &St
             protocol: Protocol::STATIC,
             prefix,
         };
-        master.ibus_tx.route_ip_del(msg);
+        rib.ip_route_del(msg, RouteOwner::Static);
         return;
     }
 
-    // Prepare message.
+    // Add the route to the RIB.
     let msg = RouteMsg {
         protocol: Protocol::STATIC,
         kind,
@@ -968,9 +967,7 @@ pub(crate) fn static_route_update(master: &Master, prefix: IpNetwork, route: &St
         opaque_attrs: RouteOpaqueAttrs::None,
         nexthops,
     };
-
-    // Send message.
-    master.ibus_tx.route_ip_add(msg);
+    rib.ip_route_add(msg, RouteOwner::Static);
 }
 
 pub fn validate(config: &DataTree<'static>) -> Result<(), ValidationError> {

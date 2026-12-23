@@ -26,7 +26,7 @@ use holo_utils::ibus::{IbusChannelsTx, IbusMsg, IbusReceiver, IbusSender};
 use holo_utils::keychain::Keychains;
 use holo_utils::mpls::LabelManager;
 use holo_utils::policy::{MatchSets, Policies};
-use holo_utils::protocol::Protocol;
+use holo_utils::protocol::{InstanceId, Protocol};
 use holo_utils::sr::SrCfg;
 use holo_utils::task::Task;
 use serde::de::DeserializeOwned;
@@ -407,7 +407,9 @@ where
 {
     let (nb_daemon_tx, nb_daemon_rx) = mpsc::channel(4);
     let nb_provider_tx = nb_provider_tx.clone();
-    let ibus_tx = IbusChannelsTx::with_client(ibus_tx, ibus_instance_tx);
+    let instance_id = InstanceId::new(P::PROTOCOL, name.clone());
+    let ibus_tx =
+        IbusChannelsTx::with_instance(ibus_tx, ibus_instance_tx, instance_id);
     let fut = async move {
         let span = P::debug_span(&name);
         run::<P>(

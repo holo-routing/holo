@@ -27,7 +27,7 @@ use holo_utils::ibus::{
     IbusChannelsTx, IbusClient, IbusClientId, IbusConnEvent, IbusConnReceiver,
     IbusConnStream, IbusMsg, IbusReceiver, IbusSender, connection_stream,
 };
-use holo_utils::protocol::Protocol;
+use holo_utils::protocol::InstanceId;
 use holo_utils::sr::SrCfg;
 use holo_utils::task::Task;
 use ipnetwork::IpNetwork;
@@ -66,14 +66,6 @@ pub struct Master {
     pub instances: BTreeMap<InstanceId, InstanceHandle>,
     // BIER Routing Table (BIRT)
     pub birt: Birt,
-}
-
-#[derive(Debug, Eq, Hash, PartialEq, PartialOrd, new, Ord)]
-pub struct InstanceId {
-    // Instance protocol.
-    pub protocol: Protocol,
-    // Instance name.
-    pub name: String,
 }
 
 #[derive(Debug, new)]
@@ -180,10 +172,9 @@ fn event_aggregator(
                     if !connections.is_empty() =>
                 {
                     match event {
-                        IbusConnEvent::Msg { tx, msg } => EventMsg::Ibus {
-                            client: IbusClient { id, tx },
-                            msg,
-                        },
+                        IbusConnEvent::Msg { client, msg } => {
+                            EventMsg::Ibus { client, msg }
+                        }
                         IbusConnEvent::Disconnect => {
                             EventMsg::IbusDisconnect { id }
                         }
@@ -246,6 +237,7 @@ pub fn start(
         #[cfg(feature = "bfd")]
         {
             use holo_protocol::spawn_protocol_task;
+            use holo_utils::protocol::Protocol;
 
             let name = "main".to_owned();
             let instance_id = InstanceId::new(Protocol::BFD, name.clone());

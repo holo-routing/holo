@@ -7,6 +7,7 @@
 use std::borrow::Cow;
 use std::str::FromStr;
 
+use derive_new::new;
 use holo_yang::{ToYang, TryFromYang};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +28,15 @@ pub enum Protocol {
     RIPNG,
     STATIC,
     VRRP,
+}
+
+// Identity of a protocol instance.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, new)]
+pub struct InstanceId {
+    // Instance protocol.
+    pub protocol: Protocol,
+    // Instance name.
+    pub name: String,
 }
 
 // ===== impl Protocol =====

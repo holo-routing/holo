@@ -99,10 +99,9 @@ fn event_aggregator(
                     if !connections.is_empty() =>
                 {
                     match event {
-                        IbusConnEvent::Msg { tx, msg } => EventMsg::Ibus {
-                            client: IbusClient { id, tx },
-                            msg,
-                        },
+                        IbusConnEvent::Msg { client, msg } => {
+                            EventMsg::Ibus { client, msg }
+                        }
                         IbusConnEvent::Disconnect => {
                             EventMsg::IbusDisconnect { id }
                         }

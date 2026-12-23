@@ -22,7 +22,7 @@ use crate::ip::AddressFamily;
 use crate::keychain::Keychain;
 use crate::mac_addr::MacAddr;
 use crate::policy::{MatchSets, Policy};
-use crate::protocol::Protocol;
+use crate::protocol::{InstanceId, Protocol};
 use crate::southbound::{
     AddressMsg, BierNbrInstallMsg, BierNbrUninstallMsg, InterfaceUpdateMsg,
     LabelInstallMsg, LabelUninstallMsg, RouteKeyMsg, RouteMsg,
@@ -79,6 +79,8 @@ struct IbusConnTx {
 pub struct IbusClient {
     /// Unique identifier for the client.
     pub id: IbusClientId,
+    /// Protocol instance behind the client, if any.
+    pub instance: Option<Arc<InstanceId>>,
     /// Channel for sending messages to the client.
     pub tx: IbusSender,
 }
@@ -86,16 +88,15 @@ pub struct IbusClient {
 /// A client's connection, handed to a base component when the client connects.
 #[derive(Debug)]
 pub struct IbusConn {
-    pub id: IbusClientId,
+    pub client: IbusClient,
     pub rx: IbusReceiver,
-    pub tx: IbusSender,
 }
 
 /// Event produced by a base component's per-client connection stream.
 #[derive(Debug)]
 pub enum IbusConnEvent {
-    /// A message from the client, with the channel for sending back to it.
-    Msg { tx: IbusSender, msg: IbusMsg },
+    /// A message from the client.
+    Msg { client: IbusClient, msg: IbusMsg },
     /// The client disconnected (its channel was dropped).
     Disconnect,
 }
@@ -245,7 +246,21 @@ impl IbusChannelsTx {
         tx: &IbusChannelsTx,
         client_tx: UnboundedSender<IbusMsg>,
     ) -> Self {
-        let client = IbusClient::new(client_tx);
+        Self::connect(tx, IbusClient::new(client_tx, None))
+    }
+
+    /// Same as [`IbusChannelsTx::with_client`], but for a client that is a
+    /// protocol instance.
+    pub fn with_instance(
+        tx: &IbusChannelsTx,
+        client_tx: UnboundedSender<IbusMsg>,
+        instance: InstanceId,
+    ) -> Self {
+        Self::connect(tx, IbusClient::new(client_tx, Some(instance.into())))
+    }
+
+    // Opens a connection to every component for the given client.
+    fn connect(tx: &IbusChannelsTx, client: IbusClient) -> Self {
         IbusChannelsTx {
             routing: tx.routing.connect(&client),
             interface: tx.interface.connect(&client),
@@ -444,9 +459,8 @@ impl IbusConnTx {
     fn connect(&self, client: &IbusClient) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         let _ = self.reg.send(IbusConn {
-            id: client.id,
+            client: client.clone(),
             rx,
-            tx: client.tx.clone(),
         });
         IbusConnTx {
             reg: self.reg.clone(),
@@ -466,10 +480,11 @@ impl IbusConnTx {
 // ===== impl IbusClient =====
 
 impl IbusClient {
-    fn new(tx: IbusSender) -> Self {
+    fn new(tx: IbusSender, instance: Option<Arc<InstanceId>>) -> Self {
         static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
         IbusClient {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            instance,
             tx,
         }
     }
@@ -478,17 +493,18 @@ impl IbusClient {
 // ===== global functions =====
 
 /// Wraps a connection into a keyed [`IbusConnStream`]: the client's messages
-/// (each tagged with the channel for sending back) followed by a final
+/// (each tagged with the client it came from) followed by a final
 /// `Disconnect` once the connection closes.
 pub fn connection_stream(conn: IbusConn) -> IbusConnStream {
-    let IbusConn { id, rx, tx } = conn;
+    let IbusConn { client, rx } = conn;
+    let id = client.id;
     stream::unfold(
         rx,
         |mut rx| async move { rx.recv().await.map(|msg| (msg, rx)) },
     )
     .map(move |msg| {
         let event = IbusConnEvent::Msg {
-            tx: tx.clone(),
+            client: client.clone(),
             msg,
         };
         (id, event)

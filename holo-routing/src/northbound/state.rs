@@ -14,13 +14,13 @@ use holo_northbound::state::{ListIterator, Provider, YangContainer, YangList, Ya
 use holo_utils::bier::{BfrId, Bsl};
 use holo_utils::ip::JointPrefixMapExt;
 use holo_utils::mpls::Label;
-use holo_utils::protocol::Protocol;
+use holo_utils::protocol::{InstanceId, Protocol};
 use holo_utils::southbound::{Nexthop, NexthopSpecial, RouteKind};
 use ipnetwork::{Ipv4Network, Ipv6Network};
 
+use crate::Master;
 use crate::northbound::yang_gen::{self, routing};
 use crate::rib::{NhtEntry, Route, RouteFlags};
-use crate::{InstanceId, Master};
 
 impl Provider for Master {
     type ListEntry<'a> = yang_gen::ops::ListEntry<'a>;
@@ -159,7 +159,7 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::routes::route::Route<'a> {
         // TODO: multiple unimplemented fields.
         Self {
             route_preference: (!dest.is_label()).then_some(route.distance),
-            source_protocol: (!dest.is_label()).then_some(route.protocol),
+            source_protocol: (!dest.is_label()).then_some(route.owner.protocol()),
             active: route.flags.contains(RouteFlags::ACTIVE).then_some(()),
             last_updated: Some(route.last_updated),
             v4ur_destination_prefix: dest.as_ipv4().copied(),
@@ -168,10 +168,10 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::routes::route::Route<'a> {
             mpls_local_label: None,
             mpls_destination_prefix: dest.as_label().copied(),
             route_context: None,
-            ospf_metric: matches!(route.protocol, Protocol::OSPFV2 | Protocol::OSPFV3).then_some(route.metric),
-            ospf_tag: if matches!(route.protocol, Protocol::OSPFV2 | Protocol::OSPFV3) { route.tag } else { None },
+            ospf_metric: matches!(route.owner.protocol(), Protocol::OSPFV2 | Protocol::OSPFV3).then_some(route.metric),
+            ospf_tag: if matches!(route.owner.protocol(), Protocol::OSPFV2 | Protocol::OSPFV3) { route.tag } else { None },
             ospf_route_type: route.opaque_attrs.as_ospf().copied(),
-            isis_metric: (route.protocol == Protocol::ISIS).then_some(route.metric),
+            isis_metric: (route.owner.protocol() == Protocol::ISIS).then_some(route.metric),
             isis_tag: None,
             isis_route_type: route.opaque_attrs.as_isis().copied(),
         }

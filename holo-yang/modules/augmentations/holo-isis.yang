@@ -35,6 +35,10 @@ module holo-isis {
     prefix isis-sr-mpls;
   }
 
+  import holo-routing {
+    prefix holo-routing;
+  }
+
   organization
     "Holo Routing Stack";
 
@@ -287,7 +291,7 @@ module holo-isis {
         + "rt:control-plane-protocol/isis:isis/"
         + "isis:address-families/isis:address-family-list" {
     list redistribution {
-      key "level type";
+      key "level";
       description
         "Parameters relating to route redistribution for the address family";
 
@@ -296,26 +300,7 @@ module holo-isis {
         description
           "IS-IS level into which the routes are redistributed.";
       }
-      leaf type {
-        type identityref {
-          base rt:control-plane-protocol;
-        }
-        must ". = 'ietf-routing:direct'"
-           + " or . = 'ietf-routing:static'"
-           + " or . = 'ietf-bgp:bgp'"
-           + " or . = 'ietf-isis:isis'"
-           + " or . = 'ietf-ospf:ospfv2'"
-           + " or . = 'ietf-ospf:ospfv3'"
-           + " or . = 'ietf-rip:ripv2'"
-           + " or . = 'ietf-rip:ripng'" {
-          error-message
-            "Invalid protocol type.";
-        }
-        description
-          "Type of the control-plane protocol -- an identity
-           derived from the 'control-plane-protocol'
-           base identity.";
-      }
+      uses holo-routing:redistribution;
     }
   }
 

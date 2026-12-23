@@ -88,6 +88,44 @@ module holo-routing {
     }
   }
 
+  grouping redistribution {
+    description
+      "Sources of the routes redistributed into a routing protocol.";
+    container direct {
+      presence
+        "Redistribute directly connected routes.";
+      description
+        "Redistribution of directly connected routes.";
+    }
+    container static {
+      presence
+        "Redistribute static routes.";
+      description
+        "Redistribution of static routes.";
+    }
+    list protocol {
+      key "type";
+      description
+        "Redistribution of the routes of a routing protocol.";
+      leaf type {
+        type identityref {
+          base rt:routing-protocol;
+        }
+        must ". = 'ietf-bgp:bgp'"
+           + " or . = 'ietf-isis:isis'"
+           + " or . = 'ietf-ospf:ospfv2'"
+           + " or . = 'ietf-ospf:ospfv3'"
+           + " or . = 'ietf-rip:ripv2'"
+           + " or . = 'ietf-rip:ripng'" {
+          error-message
+            "Invalid protocol type.";
+        }
+        description
+          "Type of the routing protocol.";
+      }
+    }
+  }
+
   augment "/rt:routing/rt:ribs/rt:rib/rt:routes/rt:route" {
     description
       "Additional route metadata.";

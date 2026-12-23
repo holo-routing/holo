@@ -19,7 +19,7 @@
                         "yang:operation": "create"
                       },
                       "level": 2,
-                      "type": "ietf-routing:direct"
+                      "direct": {}
                     }
                   ]
                 },
@@ -34,7 +34,7 @@
                         "yang:operation": "create"
                       },
                       "level": 2,
-                      "type": "ietf-routing:direct"
+                      "direct": {}
                     }
                   ]
                 }

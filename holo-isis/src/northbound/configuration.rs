@@ -35,10 +35,10 @@ use crate::instance::Instance;
 use crate::interface::{Interface, InterfaceType};
 use crate::northbound::notification;
 use crate::northbound::yang_gen::config::{
-    self, AddressFamilyListChange, AddressFamilyListEntryChange, AddressFamilyListRedistributionChange, ConfigChange, InterLevelPropagationPoliciesLevel1ToLevel2SummaryPrefixesChange,
-    InterLevelPropagationPoliciesLevel1ToLevel2SummaryPrefixesEntryChange, InterfaceAddressFamilyListChange, InterfaceChange, InterfaceEntryChange, InterfaceIsisAslaInterfaceAslaChange, InterfaceIsisAslaInterfaceAslaEntryChange,
-    InterfaceTopologyChange, InterfaceTopologyEntryChange, InterfaceTraceOptionsFlagChange, InterfaceTraceOptionsFlagEntryChange, NodeTagChange, SpbServiceChange, SpbServiceEntryChange, SpbServiceIsidChange, SpbServiceIsidEntryChange,
-    TopologyChange, TopologyEntryChange, TraceOptionsFlagChange, TraceOptionsFlagEntryChange,
+    self, AddressFamilyListChange, AddressFamilyListEntryChange, AddressFamilyListRedistributionChange, AddressFamilyListRedistributionEntryChange, AddressFamilyListRedistributionProtocolChange, ConfigChange,
+    InterLevelPropagationPoliciesLevel1ToLevel2SummaryPrefixesChange, InterLevelPropagationPoliciesLevel1ToLevel2SummaryPrefixesEntryChange, InterfaceAddressFamilyListChange, InterfaceChange, InterfaceEntryChange,
+    InterfaceIsisAslaInterfaceAslaChange, InterfaceIsisAslaInterfaceAslaEntryChange, InterfaceTopologyChange, InterfaceTopologyEntryChange, InterfaceTraceOptionsFlagChange, InterfaceTraceOptionsFlagEntryChange, NodeTagChange,
+    SpbServiceChange, SpbServiceEntryChange, SpbServiceIsidChange, SpbServiceIsidEntryChange, TopologyChange, TopologyEntryChange, TraceOptionsFlagChange, TraceOptionsFlagEntryChange,
 };
 use crate::northbound::yang_gen::isis;
 use crate::packet::auth::{self, AuthMethod};
@@ -651,7 +651,7 @@ fn apply_address_family(instance: &mut Instance, af: AddressFamily, change: Addr
                     }
                 }
                 AddressFamilyListEntryChange::Redistribution(keys, change) => {
-                    apply_redistribution(af_cfg, af, keys.level, keys.r#type, change, event_queue)?;
+                    apply_redistribution(af_cfg, af, keys.level, change, event_queue)?;
                 }
             }
         }
@@ -660,13 +660,43 @@ fn apply_address_family(instance: &mut Instance, af: AddressFamily, change: Addr
     Ok(())
 }
 
-fn apply_redistribution(af_cfg: &mut AddressFamilyCfg, af: AddressFamily, level: LevelNumber, protocol: Protocol, change: AddressFamilyListRedistributionChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
+fn apply_redistribution(af_cfg: &mut AddressFamilyCfg, af: AddressFamily, level: LevelNumber, change: AddressFamilyListRedistributionChange, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
     match change {
-        AddressFamilyListRedistributionChange::Create => {
+        AddressFamilyListRedistributionChange::Create => {}
+        AddressFamilyListRedistributionChange::Delete => {
+            // The redistribution sources of a deleted level don't come as
+            // separate changes.
+            for ((_, protocol), _) in af_cfg.redistribution.extract_if(|(source_level, _), _| *source_level == level) {
+                event_queue.insert(Event::RedistributeDelete(af, level, protocol));
+            }
+        }
+        AddressFamilyListRedistributionChange::Entry(change) => match change {
+            AddressFamilyListRedistributionEntryChange::Direct(op) => {
+                apply_redistribution_source(af_cfg, af, level, Protocol::DIRECT, op, event_queue)?;
+            }
+            AddressFamilyListRedistributionEntryChange::Static(op) => {
+                apply_redistribution_source(af_cfg, af, level, Protocol::STATIC, op, event_queue)?;
+            }
+            AddressFamilyListRedistributionEntryChange::Protocol(keys, change) => {
+                let op = match change {
+                    AddressFamilyListRedistributionProtocolChange::Create => ConfigOp::Create,
+                    AddressFamilyListRedistributionProtocolChange::Delete => ConfigOp::Delete,
+                };
+                apply_redistribution_source(af_cfg, af, level, keys.r#type, op, event_queue)?;
+            }
+        },
+    }
+
+    Ok(())
+}
+
+fn apply_redistribution_source(af_cfg: &mut AddressFamilyCfg, af: AddressFamily, level: LevelNumber, protocol: Protocol, op: ConfigOp, event_queue: &mut BTreeSet<Event>) -> Result<(), ApplyError> {
+    match op {
+        ConfigOp::Create => {
             af_cfg.redistribution.insert((level, protocol), Default::default());
             event_queue.insert(Event::RedistributeAdd(af, protocol));
         }
-        AddressFamilyListRedistributionChange::Delete => {
+        ConfigOp::Delete => {
             af_cfg.redistribution.remove(&(level, protocol));
             event_queue.insert(Event::RedistributeDelete(af, level, protocol));
         }

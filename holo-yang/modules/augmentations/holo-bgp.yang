@@ -23,6 +23,10 @@ module holo-bgp {
     prefix bgp;
   }
 
+  import holo-routing {
+    prefix holo-routing;
+  }
+
   organization
     "Holo Routing Stack";
 
@@ -228,62 +232,20 @@ module holo-bgp {
   augment "/rt:routing/rt:control-plane-protocols/"
         + "rt:control-plane-protocol/bgp:bgp/bgp:global/"
         + "bgp:afi-safis/bgp:afi-safi/bgp:ipv4-unicast" {
-    list redistribution {
-      key "type";
+    container redistribution {
       description
         "Parameters relating to route redistribution for the AFI-SAFI";
-
-      leaf type {
-        type identityref {
-          base rt:control-plane-protocol;
-        }
-        must ". = 'ietf-routing:direct'"
-           + " or . = 'ietf-routing:static'"
-           + " or . = 'ietf-bgp:bgp'"
-           + " or . = 'ietf-isis:isis'"
-           + " or . = 'ietf-ospf:ospfv2'"
-           + " or . = 'ietf-ospf:ospfv3'"
-           + " or . = 'ietf-rip:ripv2'"
-           + " or . = 'ietf-rip:ripng'" {
-          error-message
-            "Invalid protocol type.";
-        }
-        description
-          "Type of the control-plane protocol -- an identity
-           derived from the 'control-plane-protocol'
-           base identity.";
-      }
+      uses holo-routing:redistribution;
     }
   }
 
   augment "/rt:routing/rt:control-plane-protocols/"
         + "rt:control-plane-protocol/bgp:bgp/bgp:global/"
         + "bgp:afi-safis/bgp:afi-safi/bgp:ipv6-unicast" {
-    list redistribution {
-      key "type";
+    container redistribution {
       description
         "Parameters relating to route redistribution for the AFI-SAFI";
-
-      leaf type {
-        type identityref {
-          base rt:control-plane-protocol;
-        }
-        must ". = 'ietf-routing:direct'"
-           + " or . = 'ietf-routing:static'"
-           + " or . = 'ietf-bgp:bgp'"
-           + " or . = 'ietf-isis:isis'"
-           + " or . = 'ietf-ospf:ospfv2'"
-           + " or . = 'ietf-ospf:ospfv3'"
-           + " or . = 'ietf-rip:ripv2'"
-           + " or . = 'ietf-rip:ripng'" {
-          error-message
-            "Invalid protocol type.";
-        }
-        description
-          "Type of the control-plane protocol -- an identity
-           derived from the 'control-plane-protocol'
-           base identity.";
-      }
+      uses holo-routing:redistribution;
     }
   }
 

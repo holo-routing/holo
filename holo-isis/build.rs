@@ -134,6 +134,13 @@ static IDENTITY_TYPES: &[(&str, TypeSpec)] = &[
             copy_semantics: true,
         },
     ),
+    (
+        "routing-protocol",
+        TypeSpec {
+            rust_type: "holo_utils::protocol::Protocol",
+            copy_semantics: true,
+        },
+    ),
 ];
 
 // IS-IS-specific YANG leaf types.

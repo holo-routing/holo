@@ -45,11 +45,9 @@
                       ]
                     },
                     "ipv4-unicast": {
-                      "holo-bgp:redistribution": [
-                        {
-                          "type": "ietf-routing:direct"
-                        }
-                      ]
+                      "holo-bgp:redistribution": {
+                        "direct": {}
+                      }
                     }
                   }
                 ]

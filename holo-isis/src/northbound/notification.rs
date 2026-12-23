@@ -283,7 +283,7 @@ pub(crate) fn adjacency_state_change(instance: &InstanceUpView<'_>, iface: &Inte
         neighbor: None,
         neighbor_system_id: Some(adj.system_id),
         state: Some(state),
-        reason: (state == AdjacencyState::Up).then_some(event.to_yang()),
+        reason: (state == AdjacencyState::Down).then_some(event.to_yang()),
     };
     notification::send(&instance.tx.nb, path, data);
 }

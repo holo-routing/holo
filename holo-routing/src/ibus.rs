@@ -119,7 +119,7 @@ pub(crate) fn process_msg(
         }
         IbusMsg::RouteIpDel(msg) => {
             // Remove route from the RIB.
-            master.rib.ip_route_del(msg);
+            master.rib.ip_route_del(msg, client.id);
         }
         IbusMsg::RouteMplsAdd(msg) => {
             // Add MPLS route to the LIB.
@@ -127,7 +127,7 @@ pub(crate) fn process_msg(
         }
         IbusMsg::RouteMplsDel(msg) => {
             // Remove MPLS route from the LIB.
-            master.rib.mpls_route_del(msg);
+            master.rib.mpls_route_del(msg, client.id);
         }
         IbusMsg::RouteBierAdd(msg) => {
             master.birt.bier_nbr_add(msg);
@@ -154,14 +154,11 @@ pub(crate) fn process_msg(
 
             // Redistribute active routes of the requested protocol type.
             let redistribute_prefix = |prefix, routes: &Vec<Route>| {
-                if let Some(best_route) = routes
-                    .iter()
-                    .find(|route| route.protocol == protocol)
-                    .filter(|route| {
-                        route.flags.contains(RouteFlags::ACTIVE)
-                            && !route.flags.contains(RouteFlags::REMOVED)
-                    })
-                {
+                if let Some(best_route) = routes.iter().find(|route| {
+                    route.protocol == protocol
+                        && route.flags.contains(RouteFlags::ACTIVE)
+                        && !route.flags.contains(RouteFlags::REMOVED)
+                }) {
                     notify_redistribute_add(sub, prefix, best_route);
                 }
             };

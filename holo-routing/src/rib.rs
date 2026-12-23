@@ -125,18 +125,19 @@ impl Rib {
 
         let rib_prefix = self.prefix_entry(msg.prefix);
 
-        // A protocol has one route to a prefix, which is looked up by the
-        // protocol rather than by its distance: the distance can change, as
-        // when the best BGP path moves from an external peer to an internal
-        // one, and another protocol can share it.
+        // Find the client's existing route to the prefix, if any.
+        //
+        // The protocol can't identify it, as other instances of the same
+        // protocol can have a route to the prefix too. Neither can the
+        // distance, as it can change between updates, like when the best BGP
+        // path moves from an external peer to an internal one.
         let (idx, route) = match rib_prefix
             .iter()
-            .position(|route| route.protocol == msg.protocol)
+            .position(|route| route.owner == Some(owner))
         {
             Some(idx) => {
                 // Update the existing IP route with the new information.
                 let mut route = rib_prefix.remove(idx);
-                route.owner = Some(owner);
                 route.kind = kind;
                 route.distance = msg.distance;
                 route.metric = msg.metric;
@@ -175,15 +176,19 @@ impl Rib {
     }
 
     // Removes IP route from the RIB.
-    pub(crate) fn ip_route_del(&mut self, msg: RouteKeyMsg) {
+    pub(crate) fn ip_route_del(
+        &mut self,
+        msg: RouteKeyMsg,
+        owner: IbusClientId,
+    ) {
         let Some(rib_prefix) = self.ip.get_mut(&msg.prefix) else {
             return;
         };
 
-        // Find IP route entry from the same advertising protocol.
+        // Find IP route entry from the same client.
         if let Some(route) = rib_prefix
             .iter_mut()
-            .find(|route| route.protocol == msg.protocol)
+            .find(|route| route.owner == Some(owner))
         {
             // Mark IP route as removed.
             route.flags.insert(RouteFlags::REMOVED);
@@ -196,11 +201,10 @@ impl Rib {
     // Adds the connected route of the given prefix through the given
     // interface.
     //
-    // A protocol has one route to a prefix, except for connected routes, as
-    // several interfaces can have an address in the same prefix: IPv6
-    // link-local addresses, or unnumbered interfaces borrowing the loopback
-    // address. Each of these interfaces gets a route of its own, and the
-    // routes are all active at the same time.
+    // Several interfaces can have an address in the same prefix. This happens
+    // with IPv6 link-local addresses, and with unnumbered interfaces that
+    // borrow the loopback address. Each interface gets its own route to the
+    // prefix, and these routes are all active at the same time.
     pub(crate) fn connected_route_add(
         &mut self,
         prefix: IpNetwork,
@@ -288,12 +292,16 @@ impl Rib {
     }
 
     // Removes MPLS route from the RIB.
-    pub(crate) fn mpls_route_del(&mut self, msg: LabelUninstallMsg) {
+    pub(crate) fn mpls_route_del(
+        &mut self,
+        msg: LabelUninstallMsg,
+        owner: IbusClientId,
+    ) {
         // Find MPLS route entry.
         let Some(route) = self.mpls.get_mut(&msg.label) else {
             return;
         };
-        if route.protocol != msg.protocol {
+        if route.owner != Some(owner) {
             return;
         }
 
@@ -394,10 +402,10 @@ impl Rib {
                         ibus::notify_redistribute_add(sub, prefix, route);
                     }
                 } else {
-                    // Other routes aren't active, except the usable ones of
-                    // the best route's protocol. Only connected routes can
-                    // have these, one per interface sharing the prefix.
-                    let active = Some(route.protocol) == best_protocol
+                    // Connected routes to the same prefix are all active at the
+                    // same time.
+                    let active = route.protocol == Protocol::DIRECT
+                        && best_protocol == Some(Protocol::DIRECT)
                         && route.is_usable();
                     route.flags.set(RouteFlags::ACTIVE, active);
 

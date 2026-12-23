@@ -152,29 +152,24 @@ pub(crate) fn process_route_add(instance: &mut Instance, msg: RouteMsg) {
         return;
     }
 
-    // Return if no configuration exists for the address family.
-    let Some(af_cfg) = instance.config.afs.get(&prefix.address_family()) else {
-        return;
-    };
-
-    // Iterate over levels where redistribution is enabled for this route's
-    // protocol.
-    for level in instance
-        .config
-        .levels()
-        .filter(|level| {
-            af_cfg.redistribution.contains_key(&(*level, msg.protocol))
-        })
-        .collect::<Vec<_>>()
-    {
-        let route = RouteSys {
-            protocol: msg.protocol,
-            metric: msg.metric,
-            tag: msg.tag,
-            opaque_attrs: msg.opaque_attrs,
-        };
+    for level in instance.config.levels() {
         let routes = instance.system.routes.get_mut(level);
-        routes.insert(prefix, route);
+        if let Some(af_cfg) = instance.config.afs.get(&prefix.address_family())
+            && af_cfg.redistribution.contains_key(&(level, msg.protocol))
+        {
+            // Add the new route, replacing the old one if it exists.
+            let route = RouteSys {
+                protocol: msg.protocol,
+                metric: msg.metric,
+                tag: msg.tag,
+                opaque_attrs: msg.opaque_attrs,
+            };
+            routes.insert(prefix, route);
+        } else if routes.remove(&prefix).is_none() {
+            // This level doesn't redistribute from the new route's protocol,
+            // and had no old route to remove.
+            continue;
+        }
 
         // Schedule LSP reorigination.
         if let Some((mut instance, _)) = instance.as_up() {

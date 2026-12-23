@@ -80,9 +80,14 @@ impl_yang_numeric!(u8, u16, u32, u64, i8, i16, i32, i64, bool);
 
 impl ToYang for f32 {
     fn to_yang(&self) -> Cow<'static, str> {
+        // Zero has no implicit leading one, so it needs its own form.
+        if *self == 0.0 {
+            return Cow::Borrowed("0x0p0");
+        }
         let bits = self.to_bits();
         let exponent = ((bits >> 23) & 0xFF) as i32 - 127;
-        let fraction = bits & 0x7FFFFF;
+        // Six hexadecimal digits hold 24 bits, one more than the fraction.
+        let fraction = (bits & 0x7FFFFF) << 1;
         let fraction_hex = format!("{fraction:06x}");
         let exponent_str = if exponent >= 0 {
             format!("p+{exponent}")
@@ -326,5 +331,22 @@ impl ToYang for HexStr<'_> {
                 .collect::<Vec<_>>()
                 .join(":"),
         )
+    }
+}
+
+// ===== tests =====
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f32_to_yang() {
+        assert_eq!(0.0_f32.to_yang(), "0x0p0");
+        assert_eq!((-0.0_f32).to_yang(), "0x0p0");
+        assert_eq!(1.0_f32.to_yang(), "0x1.000000p+0");
+        assert_eq!(1.5_f32.to_yang(), "0x1.800000p+0");
+        assert_eq!(125_000_000.0_f32.to_yang(), "0x1.dcd650p+26");
+        assert_eq!(f32::MAX.to_yang(), "0x1.fffffep+127");
     }
 }

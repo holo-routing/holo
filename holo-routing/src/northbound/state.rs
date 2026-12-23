@@ -160,6 +160,7 @@ impl<'a> YangList<'a, Master> for routing::ribs::rib::routes::route::Route<'a> {
         Self {
             route_preference: (!dest.is_label()).then_some(route.distance),
             source_protocol: Some(route.owner.protocol()),
+            source_protocol_instance: route.owner.instance_name().map(Cow::Borrowed),
             active: route.flags.contains(RouteFlags::ACTIVE).then_some(()),
             last_updated: Some(route.last_updated),
             v4ur_destination_prefix: dest.as_ipv4().copied(),

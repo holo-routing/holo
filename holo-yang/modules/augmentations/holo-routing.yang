@@ -88,6 +88,18 @@ module holo-routing {
     }
   }
 
+  augment "/rt:routing/rt:ribs/rt:rib/rt:routes/rt:route" {
+    description
+      "Additional route metadata.";
+    leaf source-protocol-instance {
+      type string;
+      description
+        "Name of the control-plane protocol instance from which the
+         route originated. Absent for routes that don't come from a
+         protocol instance, such as connected and static routes.";
+    }
+  }
+
   augment "/rt:routing/rt:ribs/rt:rib/rt:routes/rt:route/rt:next-hop/"
         + "rt:next-hop-options/rt:simple-next-hop" {
     description

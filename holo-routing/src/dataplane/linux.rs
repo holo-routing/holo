@@ -4,12 +4,14 @@
 // SPDX-License-Identifier: MIT
 //
 
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::num::NonZeroI32;
 
 use capctl::caps::CapState;
 use futures::TryStreamExt;
 use futures::executor::block_on;
+use futures::future::join_all;
 use holo_utils::capabilities;
 use holo_utils::mpls::Label;
 use holo_utils::protocol::Protocol;
@@ -24,7 +26,7 @@ use rtnetlink::{
     Error, Handle, RouteMessageBuilder, RouteNextHopBuilder, new_connection,
 };
 use sysctl::{Ctl, Sysctl, SysctlError};
-use tokio::sync::mpsc::{self, UnboundedSender};
+use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::task::JoinHandle;
 use tracing::{error, warn};
 
@@ -51,7 +53,7 @@ const ROUTE_PROTOCOL_STATIC: u8 = 196;
 pub struct LinuxDataplane {
     handle: Handle,
     // Netlink Tx channel.
-    tx: UnboundedSender<NetlinkRequest>,
+    tx: Sender<NetlinkRequest>,
     // Netlink Tx task.
     tx_task: JoinHandle<()>,
 }
@@ -63,6 +65,43 @@ enum NetlinkRequest {
     IpRouteUninstall(IpNetwork, RouteMessage),
     MplsRouteInstall(Label, RouteMessage),
     MplsRouteUninstall(Label, RouteMessage),
+}
+
+// Limit both outstanding ACKs and the backlog from the blocking RIB worker.
+// A small window also bounds the reply traffic queued on the netlink socket.
+const TX_WINDOW: usize = 64;
+const TX_QUEUE: usize = 16 * TX_WINDOW;
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum RouteKey {
+    Ip(IpNetwork),
+    Mpls(Label),
+}
+
+// Take whatever is ready without waiting to fill the window. Never overlap
+// operations on the same destination, even across a change of protocol.
+async fn transmit<F>(
+    mut rx: Receiver<NetlinkRequest>,
+    execute: impl Fn(NetlinkRequest) -> F,
+) where
+    F: Future<Output = ()>,
+{
+    let mut requests = Vec::with_capacity(TX_WINDOW);
+    let mut keys = BTreeSet::new();
+    let mut pending = Vec::with_capacity(TX_WINDOW);
+    while rx.recv_many(&mut requests, TX_WINDOW).await != 0 {
+        for request in requests.drain(..) {
+            let key = request.key();
+            if !keys.insert(key) {
+                join_all(pending.drain(..)).await;
+                keys.clear();
+                keys.insert(key);
+            }
+            pending.push(execute(request));
+        }
+        join_all(pending.drain(..)).await;
+        keys.clear();
+    }
 }
 
 // ===== impl LinuxDataplane =====
@@ -106,12 +145,10 @@ impl Dataplane for LinuxDataplane {
         });
 
         // Start netlink Tx task.
-        let (tx, mut rx) = mpsc::unbounded_channel::<NetlinkRequest>();
+        let (tx, rx) = mpsc::channel(TX_QUEUE);
         let tx_handle = handle.clone();
         let tx_task = tokio::task::spawn(async move {
-            while let Some(request) = rx.recv().await {
-                request.execute(&tx_handle).await;
-            }
+            transmit(rx, |request| request.execute(&tx_handle)).await;
         });
 
         LinuxDataplane {
@@ -154,7 +191,9 @@ impl Dataplane for LinuxDataplane {
         let msg = builder.build();
 
         // Enqueue netlink request.
-        let _ = self.tx.send(NetlinkRequest::IpRouteInstall(*prefix, msg));
+        let _ = self
+            .tx
+            .blocking_send(NetlinkRequest::IpRouteInstall(*prefix, msg));
     }
 
     fn ip_route_uninstall(&self, prefix: &IpNetwork, protocol: Protocol) {
@@ -169,7 +208,9 @@ impl Dataplane for LinuxDataplane {
             .build();
 
         // Enqueue netlink request.
-        let _ = self.tx.send(NetlinkRequest::IpRouteUninstall(*prefix, msg));
+        let _ = self
+            .tx
+            .blocking_send(NetlinkRequest::IpRouteUninstall(*prefix, msg));
     }
 
     fn mpls_route_install(
@@ -200,7 +241,7 @@ impl Dataplane for LinuxDataplane {
         // Enqueue netlink request.
         let _ = self
             .tx
-            .send(NetlinkRequest::MplsRouteInstall(local_label, msg));
+            .blocking_send(NetlinkRequest::MplsRouteInstall(local_label, msg));
     }
 
     fn mpls_route_uninstall(&self, local_label: Label, protocol: Protocol) {
@@ -218,9 +259,10 @@ impl Dataplane for LinuxDataplane {
             .build();
 
         // Enqueue netlink request.
-        let _ = self
-            .tx
-            .send(NetlinkRequest::MplsRouteUninstall(local_label, msg));
+        let _ = self.tx.blocking_send(NetlinkRequest::MplsRouteUninstall(
+            local_label,
+            msg,
+        ));
     }
 
     // Purges stale routes that may have been left behind by a previous Holo
@@ -268,6 +310,15 @@ impl Dataplane for LinuxDataplane {
 // ===== impl NetlinkRequest =====
 
 impl NetlinkRequest {
+    fn key(&self) -> RouteKey {
+        match self {
+            Self::IpRouteInstall(prefix, _)
+            | Self::IpRouteUninstall(prefix, _) => RouteKey::Ip(*prefix),
+            Self::MplsRouteInstall(label, _)
+            | Self::MplsRouteUninstall(label, _) => RouteKey::Mpls(*label),
+        }
+    }
+
     async fn execute(self, handle: &Handle) {
         match self {
             NetlinkRequest::IpRouteInstall(prefix, msg) => {
@@ -423,4 +474,72 @@ fn mpls_platform_labels(max: &str) -> Result<(), SysctlError> {
         ctl.set_value_string(max)?;
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn window_is_bounded_and_drains_after_close() {
+        let (tx, rx) = mpsc::channel(TX_QUEUE);
+        for i in 0..TX_QUEUE {
+            tx.try_send(NetlinkRequest::MplsRouteInstall(
+                Label::new(16 + i as u32),
+                RouteMessage::default(),
+            ))
+            .unwrap();
+        }
+        assert_eq!(tx.capacity(), 0);
+        drop(tx);
+
+        let active = Cell::new(0);
+        let peak = Cell::new(0);
+        let completed = Cell::new(0);
+        transmit(rx, |_| async {
+            active.set(active.get() + 1);
+            peak.set(peak.get().max(active.get()));
+            tokio::task::yield_now().await;
+            active.set(active.get() - 1);
+            completed.set(completed.get() + 1);
+        })
+        .await;
+        assert_eq!(peak.get(), TX_WINDOW);
+        assert_eq!(completed.get(), TX_QUEUE);
+    }
+
+    #[tokio::test]
+    async fn delete_waits_for_install_of_same_prefix_or_label() {
+        use NetlinkRequest::*;
+        let (tx, rx) = mpsc::channel(4);
+        let prefix = "2001:db8::/32".parse().unwrap();
+        let label = Label::new(16);
+        for request in [
+            IpRouteInstall(prefix, RouteMessage::default()),
+            MplsRouteInstall(label, RouteMessage::default()),
+            IpRouteUninstall(prefix, RouteMessage::default()),
+            MplsRouteUninstall(label, RouteMessage::default()),
+        ] {
+            tx.try_send(request).unwrap();
+        }
+        drop(tx);
+
+        let installed = RefCell::new(BTreeSet::new());
+        transmit(rx, |request| {
+            let installed = &installed;
+            async move {
+                match request {
+                    IpRouteInstall(..) | MplsRouteInstall(..) => {
+                        tokio::task::yield_now().await;
+                        installed.borrow_mut().insert(request.key());
+                    }
+                    _ => assert!(installed.borrow_mut().remove(&request.key())),
+                }
+            }
+        })
+        .await;
+        assert!(installed.into_inner().is_empty());
+    }
 }

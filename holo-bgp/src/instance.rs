@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use holo_protocol::{
     InstanceChannelsTx, InstanceShared, MessageReceiver, ProtocolInstance,
@@ -21,6 +22,7 @@ use holo_utils::task::{Task, TimeoutTask, protocol_select};
 use ipnetwork::IpNetwork;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::{Receiver, Sender, UnboundedReceiver, UnboundedSender};
+use tokio::time::{Instant, timeout_at};
 
 use crate::af::{Ipv4Unicast, Ipv6Unicast};
 use crate::debug::{Debug, InstanceInactiveReason};
@@ -340,9 +342,29 @@ impl ProtocolInstance for Instance {
         ibus::tx::interface_sub(&self.tx.ibus);
     }
 
-    fn shutdown(mut self) {
-        // Ensure instance is disabled before exiting.
+    async fn shutdown(mut self) {
+        // Take the writers before the FSM drops the connection handles.
+        let mut writers = Vec::new();
+        for nbr in self.neighbors.values_mut() {
+            if let Some(task) = nbr.tasks.tcp_tx.take() {
+                writers.push(task);
+            }
+            if let Some(conn) = nbr.colliding.take() {
+                writers.push(conn.tcp_tx);
+            }
+        }
+
+        // Avoid a full table walk per peer between sending Ceases. The
+        // routing component already removes this client's routes and
+        // nexthop subscriptions on disconnect. Keep the RIB alive until
+        // the writers have drained.
+        let _rib = self
+            .state
+            .as_mut()
+            .map(|state| std::mem::take(&mut state.rib));
         self.stop(InstanceInactiveReason::AdminDown);
+
+        drain_writers(writers, Instant::now() + Duration::from_secs(5)).await;
         Debug::InstanceDelete.log();
     }
 
@@ -535,6 +557,21 @@ impl PolicyApplyTasks {
 
 // ===== helper functions =====
 
+// Bound the entire drain, not the time spent waiting on each peer.
+async fn drain_writers(writers: Vec<Task<()>>, deadline: Instant) {
+    for mut writer in writers {
+        match timeout_at(deadline, &mut writer).await {
+            Ok(Ok(())) => (),
+            Ok(Err(error)) => tracing::warn!(%error, "BGP writer failed"),
+            Err(_) => {
+                tracing::warn!("timed out draining BGP writer");
+                writer.abort();
+                let _ = writer.await;
+            }
+        }
+    }
+}
+
 fn process_ibus_msg(
     instance: &mut Instance,
     msg: IbusMsg,
@@ -712,4 +749,37 @@ fn process_protocol_msg(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn drain_waits_for_writers() {
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        let mut writer = Task::spawn(async move {
+            tokio::task::yield_now().await;
+            tx.send(()).unwrap();
+        });
+        writer.detach();
+        drain_writers(vec![writer], Instant::now() + Duration::from_secs(5))
+            .await;
+        assert_eq!(rx.try_recv(), Ok(()));
+    }
+
+    #[tokio::test]
+    async fn stalled_writer_is_cancelled_before_returning() {
+        let (tx, mut rx) = tokio::sync::oneshot::channel::<()>();
+        let mut writer = Task::spawn(async move {
+            let _tx = tx;
+            std::future::pending::<()>().await;
+        });
+        writer.detach();
+        drain_writers(vec![writer], Instant::now()).await;
+        assert_eq!(
+            rx.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+        );
+    }
 }

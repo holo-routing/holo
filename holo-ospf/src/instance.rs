@@ -412,7 +412,7 @@ where
         ibus::tx::hostname_sub(&self.tx.ibus);
     }
 
-    fn shutdown(mut self) {
+    async fn shutdown(mut self) {
         // Ensure instance is disabled before exiting.
         self.stop(InstanceInactiveReason::AdminDown);
     }

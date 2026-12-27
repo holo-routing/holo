@@ -71,6 +71,7 @@ pub struct Master {
 #[derive(Debug, new)]
 pub struct InstanceHandle {
     pub nb_tx: NbDaemonSender,
+    pub task: tokio::task::JoinHandle<()>,
     pub ibus_tx: IbusSender,
 }
 
@@ -243,16 +244,18 @@ pub fn start(
             let instance_id = InstanceId::new(Protocol::BFD, name.clone());
             let (ibus_instance_tx, ibus_instance_rx) =
                 mpsc::unbounded_channel();
-            let nb_daemon_tx = spawn_protocol_task::<holo_bfd::master::Master>(
-                name,
-                &master.nb_tx,
-                &master.ibus_tx,
-                ibus_instance_tx.clone(),
-                ibus_instance_rx,
-                Default::default(),
-                shared,
-            );
-            let instance = InstanceHandle::new(nb_daemon_tx, ibus_instance_tx);
+            let (nb_daemon_tx, task) =
+                spawn_protocol_task::<holo_bfd::master::Master>(
+                    name,
+                    &master.nb_tx,
+                    &master.ibus_tx,
+                    ibus_instance_tx.clone(),
+                    ibus_instance_rx,
+                    Default::default(),
+                    shared,
+                );
+            let instance =
+                InstanceHandle::new(nb_daemon_tx, task, ibus_instance_tx);
             master.instances.insert(instance_id, instance);
         }
 
@@ -267,6 +270,24 @@ pub fn start(
                 rib_update_queue_rx,
                 birt_update_queue_rx,
             );
+
+            // Closing the northbound channels stops the instances. Keep
+            // forwarding while BGP notifies its peers, including when the
+            // sessions themselves use routes learned through the IGP.
+            let instances = std::mem::take(&mut master.instances);
+            let mut bgp = Vec::new();
+            for (id, instance) in instances {
+                if id.protocol == holo_utils::protocol::Protocol::BGP {
+                    bgp.push(instance.task);
+                }
+            }
+            for task in bgp {
+                if let Err(error) =
+                    tokio::runtime::Handle::current().block_on(task)
+                {
+                    tracing::warn!(%error, "BGP instance failed during shutdown");
+                }
+            }
 
             // Uninstall all routes before exiting.
             master.rib.route_uninstall_all(&master.dataplane);

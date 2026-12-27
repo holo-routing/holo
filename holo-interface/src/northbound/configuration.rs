@@ -243,7 +243,7 @@ fn process_event(master: &mut Master, event: Event) {
 
             if let Some(iface) = master.interfaces.get_mut_by_name(&ifname) {
                 let (ibus_instance_tx, ibus_instance_rx) = mpsc::unbounded_channel();
-                let nb_daemon_tx = spawn_protocol_task::<holo_vrrp::interface::Interface>(ifname, &master.nb_tx, &master.ibus_tx, ibus_instance_tx.clone(), ibus_instance_rx, Default::default(), master.shared.clone());
+                let (nb_daemon_tx, _) = spawn_protocol_task::<holo_vrrp::interface::Interface>(ifname, &master.nb_tx, &master.ibus_tx, ibus_instance_tx.clone(), ibus_instance_rx, Default::default(), master.shared.clone());
                 let vrrp = VrrpHandle::new(nb_daemon_tx, ibus_instance_tx);
                 iface.vrrp = Some(vrrp);
             }

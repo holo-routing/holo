@@ -712,7 +712,7 @@ fn instance_start(master: &mut Master, protocol: Protocol, name: String) {
     let (ibus_instance_tx, ibus_instance_rx) = mpsc::unbounded_channel();
 
     // Start protocol instance.
-    let nb_daemon_tx = match protocol {
+    let (nb_daemon_tx, task) = match protocol {
         Protocol::BFD => {
             // Nothing to do, the BFD task runs permanently.
             return;
@@ -781,7 +781,7 @@ fn instance_start(master: &mut Master, protocol: Protocol, name: String) {
 
     // Keep track of northbound and ibus channels associated to the protocol
     // type and name.
-    let instance = InstanceHandle::new(nb_daemon_tx, ibus_instance_tx);
+    let instance = InstanceHandle::new(nb_daemon_tx, task, ibus_instance_tx);
     master.instances.insert(instance_id, instance);
 }
 

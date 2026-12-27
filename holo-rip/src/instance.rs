@@ -244,7 +244,7 @@ where
         self.update();
     }
 
-    fn shutdown(mut self) {
+    async fn shutdown(mut self) {
         // Ensure instance is disabled before exiting.
         self.stop(InstanceInactiveReason::AdminDown);
         Debug::<V>::InstanceDelete.log();

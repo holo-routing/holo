@@ -113,6 +113,7 @@ pub struct CollidingConn {
     pub origin: ConnOrigin,
     pub msg_txp: UnboundedSender<NbrTxMsg>,
     pub tcp_rx: Task<()>,
+    pub tcp_tx: Task<()>,
 }
 
 // BGP peer type.
@@ -151,6 +152,7 @@ pub struct NeighborTasks {
     pub accept: Option<Task<()>>,
     pub connect_retry: Option<TimeoutTask>,
     pub tcp_rx: Option<Task<()>>,
+    pub tcp_tx: Option<Task<()>>,
     pub keepalive: Option<IntervalTask>,
     pub holdtime: Option<TimeoutTask>,
 }
@@ -806,7 +808,7 @@ impl Neighbor {
             self.tasks.connect = None;
         }
 
-        let (msg_txp, tcp_rx_task) =
+        let (msg_txp, tcp_rx_task, tcp_tx_task) =
             self.connection_tasks(stream, &conn_info, instance);
 
         // Store TCP connection information.
@@ -814,6 +816,7 @@ impl Neighbor {
         self.conn_origin = Some(origin);
         self.msg_txp = Some(msg_txp);
         self.tasks.tcp_rx = Some(tcp_rx_task);
+        self.tasks.tcp_tx = Some(tcp_tx_task);
     }
 
     // Spawns the tasks that send and receive BGP messages over a Transport
@@ -824,7 +827,7 @@ impl Neighbor {
         stream: TransportStream,
         conn_info: &TcpConnInfo,
         instance: &mut InstanceUpView<'_>,
-    ) -> (UnboundedSender<NbrTxMsg>, Task<()>) {
+    ) -> (UnboundedSender<NbrTxMsg>, Task<()>, Task<()>) {
         // Split TCP stream into two halves.
         let (read_half, write_half) = stream.into_split();
 
@@ -857,12 +860,11 @@ impl Neighbor {
             &instance.tx.protocol_input.nbr_msg_rx,
         );
 
-        // No need to keep track of the Tx task since it gracefully exits as
-        // soon as the tx end of its mpsc channel is dropped. This ensures that
-        // messages sent during neighbor shutdown will be delivered.
+        // Ordinary session resets let the writer drain in the background.
+        // Instance shutdown retains the handle to wait for the final Cease.
         tx_task.detach();
 
-        (msg_txp, tcp_rx_task)
+        (msg_txp, tcp_rx_task, tx_task)
     }
 
     // Takes a new Transport stream to the neighbor, whichever end opened it.
@@ -903,13 +905,14 @@ impl Neighbor {
     ) {
         Debug::NbrConnCollision(&self.remote_addr).log();
 
-        let (msg_txp, tcp_rx) =
+        let (msg_txp, tcp_rx, tcp_tx) =
             self.connection_tasks(stream, &conn_info, instance);
         self.colliding = Some(CollidingConn {
             conn_info,
             origin,
             msg_txp,
             tcp_rx,
+            tcp_tx,
         });
         let msg = self.open_build(instance.config, instance.state.router_id);
         self.colliding_send(msg);
@@ -975,6 +978,7 @@ impl Neighbor {
         self.conn_origin = Some(colliding.origin);
         self.msg_txp = Some(colliding.msg_txp);
         self.tasks.tcp_rx = Some(colliding.tcp_rx);
+        self.tasks.tcp_tx = Some(colliding.tcp_tx);
 
         // Forget what was learned over the connection left.
         self.identifier = None;

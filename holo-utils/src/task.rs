@@ -168,6 +168,11 @@ impl<T> Task<T> {
         }
     }
 
+    /// Cancel the task, including one previously detached.
+    pub fn abort(&self) {
+        self.join_handle.abort();
+    }
+
     /// Detach the task, meaning it will no longer be canceled if its handle is
     /// dropped.
     pub fn detach(&mut self) {

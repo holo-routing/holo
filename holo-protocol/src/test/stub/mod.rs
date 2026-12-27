@@ -277,7 +277,7 @@ where
     let channels = InstanceAggChannels::default();
     let instance_tx = channels.tx.clone();
     let test_tx = channels.test_tx.clone();
-    let nb_daemon_tx = spawn_protocol_task::<P>(
+    let (nb_daemon_tx, _) = spawn_protocol_task::<P>(
         name.to_owned(),
         &nb_provider_tx,
         &ibus_tx,

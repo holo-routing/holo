@@ -298,7 +298,7 @@ impl ProtocolInstance for Instance {
         ibus::tx::router_id_sub(&self.tx.ibus);
     }
 
-    fn shutdown(mut self) {
+    async fn shutdown(mut self) {
         // Ensure instance is disabled before exiting.
         self.stop(InstanceInactiveReason::AdminDown);
         Debug::InstanceDelete.log();

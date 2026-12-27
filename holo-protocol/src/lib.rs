@@ -66,7 +66,9 @@ where
     fn init(&mut self) {}
 
     /// Optional protocol instance shutdown routine.
-    fn shutdown(self) {}
+    fn shutdown(self) -> impl Future<Output = ()> + Send {
+        async {}
+    }
 
     /// Process ibus message.
     fn process_ibus_msg(&mut self, msg: IbusMsg);
@@ -387,7 +389,7 @@ async fn run<P>(
     // and uninstalling routes, happens on its own once this task's channels are
     // dropped and the other components detect the closed connections.
     if !panicked {
-        instance.shutdown();
+        instance.shutdown().await;
     }
 }
 
@@ -401,7 +403,7 @@ pub fn spawn_protocol_task<P>(
     ibus_instance_rx: IbusReceiver,
     agg_channels: InstanceAggChannels<P>,
     shared: InstanceShared,
-) -> NbDaemonSender
+) -> (NbDaemonSender, tokio::task::JoinHandle<()>)
 where
     P: ProtocolInstance,
 {
@@ -435,11 +437,11 @@ where
     // as blocking tasks backed by OS threads, relying on the OS for preemptive
     // scheduling.
     #[cfg(not(feature = "testing"))]
-    tokio::task::spawn_blocking(|| {
+    let task = tokio::task::spawn_blocking(|| {
         tokio::runtime::Handle::current().block_on(fut)
     });
     #[cfg(feature = "testing")]
-    tokio::spawn(fut);
+    let task = tokio::spawn(fut);
 
-    nb_daemon_tx
+    (nb_daemon_tx, task)
 }

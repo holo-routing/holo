@@ -171,7 +171,7 @@ impl ProtocolInstance for Instance {
         });
     }
 
-    fn shutdown(self) {
+    async fn shutdown(self) {
         // TODO: stop IGMP on all interfaces.
 
         // TODO: cleanup the running mcast handle task.

@@ -907,6 +907,128 @@ where
 
 const POLICY_WALK_BATCH: usize = 8192;
 
+// Policy definitions can be shared. Only an import reference requires
+// replaying received paths. BGP does not support nested policy calls.
+pub(crate) fn policy_changed(
+    instance: &mut crate::instance::Instance,
+    name: &str,
+) {
+    let config = &instance.config;
+    let imports = std::iter::once(&config.apply_policy)
+        .chain(config.afi_safi.values().map(|af| &af.apply_policy))
+        .chain(instance.neighbors.values().flat_map(|nbr| {
+            std::iter::once(&nbr.config.apply_policy)
+                .chain(nbr.config.afi_safi.values().map(|af| &af.apply_policy))
+        }));
+    if imports
+        .into_iter()
+        .any(|cfg| cfg.import_policy.contains(name))
+    {
+        revalidate(instance, None);
+    } else {
+        reapply_export(instance, None, None, Some(name));
+    }
+}
+
+pub(crate) fn reapply_export(
+    instance: &mut crate::instance::Instance,
+    peer: Option<IpAddr>,
+    family: Option<holo_utils::bgp::AfiSafi>,
+    policy: Option<&str>,
+) {
+    let Some((view, neighbors)) = instance.as_up() else {
+        return;
+    };
+    let tables = &mut view.state.rib.tables;
+    for nbr in neighbors.values().filter(|nbr| {
+        nbr.state == fsm::State::Established
+            && peer.is_none_or(|addr| addr == nbr.remote_addr)
+    }) {
+        for af in [Ipv4Unicast::AFI_SAFI, Ipv6Unicast::AFI_SAFI] {
+            if family.is_some_and(|f| f != af) {
+                continue;
+            }
+            let cfg = nbr
+                .config
+                .afi_safi
+                .get(&af)
+                .map(|af| &af.apply_policy)
+                .unwrap_or(&nbr.config.apply_policy);
+            if policy.is_some_and(|name| !cfg.export_policy.contains(name)) {
+                continue;
+            }
+            // Restart even a partially completed walk on a newer change.
+            match af {
+                Ipv4Unicast::AFI_SAFI => {
+                    tables
+                        .ipv4_unicast
+                        .export_walks
+                        .insert(nbr.remote_addr, None);
+                }
+                Ipv6Unicast::AFI_SAFI => {
+                    tables
+                        .ipv6_unicast
+                        .export_walks
+                        .insert(nbr.remote_addr, None);
+                }
+            }
+        }
+    }
+    if !tables.ipv4_unicast.export_walks.is_empty()
+        || !tables.ipv6_unicast.export_walks.is_empty()
+    {
+        view.state.schedule_decision_process(view.tx);
+    }
+}
+
+// Resume from a key, not a saved route: withdrawals and replacements can
+// arrive between iterations. New routes take the normal dissemination path.
+fn replay_exports<A: AddressFamily>(
+    instance: &mut InstanceUpView<'_>,
+    neighbors: &mut Neighbors,
+) -> bool {
+    let table = A::table(&mut instance.state.rib.tables);
+    let Some((addr, cursor)) = table.export_walks.pop_first() else {
+        return false;
+    };
+    if let Some(nbr) = neighbors.get_mut(&addr)
+        && nbr.state == fsm::State::Established
+        && nbr.is_af_enabled(A::AFI, A::SAFI)
+    {
+        let mut routes = Vec::new();
+        let mut last = None;
+        let mut iter = match cursor {
+            None => table.prefixes.iter(),
+            Some(key) => table.prefixes.iter_from(&key, false),
+        };
+        for (prefix, dest) in iter.by_ref().take(POLICY_WALK_BATCH) {
+            last = Some(prefix);
+            if let Some(local) = dest.local.as_deref() {
+                let route = BestRoute::from(local);
+                if nbr.distribute_filter(&route) {
+                    routes.push((prefix, route));
+                }
+            }
+        }
+        if iter.next().is_some() {
+            table.export_walks.insert(addr, last);
+        }
+        if !routes.is_empty() {
+            advertise_routes::<A>(
+                nbr,
+                table,
+                routes.iter().map(|(p, r)| (*p, r)).collect(),
+                &mut instance.state.rib.attr_sets,
+                instance.state.router_id,
+                instance.config.asn,
+                instance.shared,
+                &instance.state.policy_apply_tasks,
+            );
+        }
+    }
+    !table.export_walks.is_empty()
+}
+
 /// Reapply policy locally, including paths previously rejected by ROV.
 pub(crate) fn revalidate(
     instance: &mut crate::instance::Instance,
@@ -1083,8 +1205,12 @@ pub(crate) fn decision_process(
     decision_process_af::<Ipv6Unicast>(instance, neighbors)?;
 
     // Release interned attribute sets no longer referenced by any route.
+    let more_v4 = replay_exports::<Ipv4Unicast>(instance, neighbors);
+    let more_v6 = replay_exports::<Ipv6Unicast>(instance, neighbors);
     let tables = &instance.state.rib.tables;
-    if tables.ipv4_unicast.revalidation.is_some()
+    if more_v4
+        || more_v6
+        || tables.ipv4_unicast.revalidation.is_some()
         || tables.ipv6_unicast.revalidation.is_some()
         || !tables.ipv4_unicast.queued_prefixes.is_empty()
         || !tables.ipv6_unicast.queued_prefixes.is_empty()

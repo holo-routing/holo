@@ -599,16 +599,12 @@ fn process_ibus_msg(
                 .shared
                 .policies
                 .insert(policy.name.clone(), policy.clone());
-            if instance.shared.vrps.is_some() {
-                events::revalidate(instance, None);
-            }
+            events::policy_changed(instance, &policy.name);
         }
         IbusMsg::PolicyDel(policy_name) => {
             // Remove the local copy of the policy definition.
             instance.shared.policies.remove(&policy_name);
-            if instance.shared.vrps.is_some() {
-                events::revalidate(instance, None);
-            }
+            events::policy_changed(instance, &policy_name);
         }
         IbusMsg::RouteRedistributeAdd { source, route } => {
             // Route redistribute update notification.

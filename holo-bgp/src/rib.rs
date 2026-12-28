@@ -63,6 +63,8 @@ pub struct RoutingTable<A: AddressFamily> {
         (u64, (RedistributionSource, crate::policy::RoutePolicyInfo)),
     >,
     pub(crate) revalidation: Option<Revalidation<A::IpNetwork>>,
+    // Last prefix visited for each pending export policy walk.
+    pub(crate) export_walks: BTreeMap<IpAddr, Option<A::IpNetwork>>,
     // A VRP change may affect export even when best-path selection is unchanged.
     pub reexport: BTreeSet<A::IpNetwork>,
     pub queued_prefixes: BTreeSet<A::IpNetwork>,
@@ -142,6 +144,19 @@ pub struct BestRoute {
     pub attrs: Arc<RouteAttrs>,
     pub last_modified: Instant,
     pub igp_cost: Option<u32>,
+}
+
+impl From<&LocalRoute> for BestRoute {
+    fn from(route: &LocalRoute) -> Self {
+        Self {
+            origin: route.origin,
+            route_type: route.route_type,
+            client_cluster_id: route.client_cluster_id,
+            attrs: route.attrs.clone(),
+            last_modified: route.last_modified,
+            igp_cost: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -304,6 +319,7 @@ where
             prefixes: Default::default(),
             redistribution_inputs: Default::default(),
             revalidation: None,
+            export_walks: Default::default(),
             reexport: Default::default(),
             queued_prefixes: Default::default(),
             updated_nexthops: Default::default(),

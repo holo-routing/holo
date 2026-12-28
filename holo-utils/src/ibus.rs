@@ -182,6 +182,12 @@ pub enum IbusMsg {
     NexthopUpd { addr: IpAddr, metric: Option<u32> },
     /// Policy match sets update notification.
     PolicyMatchSetsUpd(Arc<MatchSets>),
+    /// Effective validated ROA payloads. None means no usable cache.
+    RpkiUpdate {
+        table: Option<Arc<crate::rpki::VrpTable>>,
+        // None when availability changed and all routes require evaluation.
+        changed: Option<Arc<Vec<IpNetwork>>>,
+    },
     /// Policy definition update notification.
     PolicyUpd(Arc<Policy>),
     /// Policy definition delete notification.
@@ -437,6 +443,15 @@ impl IbusChannelsTx {
     #[doc(hidden)]
     pub fn keychain_del(&self, name: String) {
         self.routing.send(IbusMsg::KeychainDel(name));
+    }
+
+    #[doc(hidden)]
+    pub fn rpki_update(
+        &self,
+        table: Option<Arc<crate::rpki::VrpTable>>,
+        changed: Option<Arc<Vec<IpNetwork>>>,
+    ) {
+        self.routing.send(IbusMsg::RpkiUpdate { table, changed });
     }
 
     #[doc(hidden)]

@@ -49,8 +49,22 @@ pub struct RoutingTables {
 }
 
 #[derive(Debug)]
+pub(crate) enum Revalidation<P> {
+    Routes(Option<P>),
+    Redistribution(Option<P>),
+}
+
+#[derive(Debug)]
 pub struct RoutingTable<A: AddressFamily> {
     pub prefixes: PrefixMap<A::IpNetwork, Destination>,
+    // Retain original redistribution inputs, including rejected candidates.
+    pub redistribution_inputs: PrefixMap<
+        A::IpNetwork,
+        (u64, (RedistributionSource, crate::policy::RoutePolicyInfo)),
+    >,
+    pub(crate) revalidation: Option<Revalidation<A::IpNetwork>>,
+    // A VRP change may affect export even when best-path selection is unchanged.
+    pub reexport: BTreeSet<A::IpNetwork>,
     pub queued_prefixes: BTreeSet<A::IpNetwork>,
     // Nexthops whose resolution changed since the decision process last ran.
     pub updated_nexthops: BTreeSet<IpAddr>,
@@ -155,6 +169,9 @@ pub enum LocalNexthop {
 // A route at a single policy stage.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Route {
+    pub policy_version: u64,
+    pub received_origin: Option<u32>,
+    pub validation: Option<holo_utils::rpki::ValidationState>,
     pub attrs: Arc<RouteAttrs>,
     pub last_modified: Instant,
 }
@@ -285,6 +302,9 @@ where
     fn default() -> RoutingTable<A> {
         RoutingTable {
             prefixes: Default::default(),
+            redistribution_inputs: Default::default(),
+            revalidation: None,
+            reexport: Default::default(),
             queued_prefixes: Default::default(),
             updated_nexthops: Default::default(),
             nht: Default::default(),
@@ -431,6 +451,9 @@ impl AdjRib {
 impl Route {
     pub(crate) fn new(attrs: Arc<RouteAttrs>, last_modified: Instant) -> Route {
         Route {
+            policy_version: 0,
+            received_origin: None,
+            validation: None,
             attrs,
             last_modified,
         }
@@ -1267,6 +1290,7 @@ pub(crate) fn attrs_export_update<A>(
 ) where
     A: AddressFamily,
 {
+    attrs.base.reconstruct_as_path();
     match nbr.peer_type {
         PeerType::Internal => {
             // Attach LOCAL_PREF with default value if it's missing.
@@ -1353,6 +1377,12 @@ pub(crate) fn attrs_tx_update<A>(
         // Remove the LOCAL_PREF attribute in case an export policy has set
         // it, as it can't be sent to external peers.
         attrs.base.local_pref = None;
+    }
+
+    if !nbr.capabilities_nego.contains(
+        &crate::packet::message::NegotiatedCapability::FourOctetAsNumber,
+    ) {
+        attrs.base.prepare_two_octet_path();
     }
 
     // An unset next hop at this point means an export policy requested next

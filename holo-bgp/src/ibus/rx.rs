@@ -252,33 +252,54 @@ fn process_route_add_af<A>(
         return;
     }
 
-    // Get policy configuration for the address family.
-    let apply_policy_cfg = &instance
+    use holo_utils::ip::IpNetworkKind;
+
+    let prefix = A::IpNetwork::get(route.prefix).unwrap();
+    let route = RoutePolicyInfo::new(
+        RouteOrigin::Protocol(route.protocol),
+        RouteType::Internal,
+        route.tag,
+        Some(route.opaque_attrs),
+        Default::default(),
+    );
+    redistribute::<A>(instance, prefix, (source, route));
+}
+
+pub(crate) fn redistribute<A: AddressFamily>(
+    instance: &mut InstanceUpView<'_>,
+    prefix: A::IpNetwork,
+    (source, mut route): (RedistributionSource, RoutePolicyInfo),
+) {
+    let version = instance.state.policy_apply_tasks.next_version();
+    route.validation = instance
+        .shared
+        .vrps
+        .as_ref()
+        .map(|t| t.validate(prefix.into(), Some(instance.config.asn)));
+    let table = A::table(&mut instance.state.rib.tables);
+    table
+        .redistribution_inputs
+        .insert(prefix, (version, (source.clone(), route.clone())));
+    let apply_policy_cfg = instance
         .config
         .afi_safi
         .get(&A::AFI_SAFI)
-        .map(|afi_safi| &afi_safi.apply_policy)
+        .map(|af| &af.apply_policy)
         .unwrap_or(&instance.config.apply_policy);
-
-    // Enqueue import policy application.
+    let (policies, default_policy) = crate::policy::resolve_policies(
+        apply_policy_cfg,
+        holo_utils::policy::PolicyType::Import,
+        &instance.shared.policies,
+    );
     let msg = PolicyApplyMsg::Redistribute {
+        version,
         afi_safi: A::AFI_SAFI,
         source,
-        prefix: route.prefix,
-        route: RoutePolicyInfo::new(
-            RouteOrigin::Protocol(route.protocol),
-            RouteType::Internal,
-            route.tag,
-            Some(route.opaque_attrs),
-            Default::default(),
-        ),
-        policies: apply_policy_cfg
-            .import_policy
-            .iter()
-            .map(|policy| instance.shared.policies.get(policy).unwrap().clone())
-            .collect(),
+        prefix: prefix.into(),
+        route,
+        policies,
+        default_policy,
         match_sets: instance.shared.policy_match_sets.clone(),
-        default_policy: apply_policy_cfg.default_import_policy,
     };
     instance.state.policy_apply_tasks.enqueue(msg);
 }
@@ -293,6 +314,13 @@ fn process_route_del_af<A>(
     // Get prefix RIB entry.
     let rib = &mut instance.state.rib;
     let table = A::table(&mut rib.tables);
+    if table
+        .redistribution_inputs
+        .get(&prefix)
+        .is_some_and(|(_, (origin, _))| origin == source)
+    {
+        table.redistribution_inputs.remove(&prefix);
+    }
     let Some(dest) = table.prefixes.get_mut(&prefix) else {
         return;
     };

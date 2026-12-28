@@ -47,6 +47,8 @@ pub enum Event {
     RedistributeIbusSub(RedistributionSource, AddressFamily),
     RedistributeDelete(RedistributionSource, AddressFamily, AfiSafi),
     UpdateTraceOptions,
+    ReapplyPolicy,
+    ReapplyExport(Option<IpAddr>, Option<AfiSafi>),
 }
 
 // ===== configuration structs =====
@@ -311,24 +313,30 @@ fn apply_instance(instance: &mut Instance, change: ConfigChange, event_queue: &m
         ConfigChange::GlobalApplyPolicyImportPolicy(op, policy) => match op {
             ConfigOp::Create => {
                 instance.config.apply_policy.import_policy.insert(policy);
+                event_queue.insert(Event::ReapplyPolicy);
             }
             ConfigOp::Delete => {
                 instance.config.apply_policy.import_policy.remove(&policy);
+                event_queue.insert(Event::ReapplyPolicy);
             }
         },
         ConfigChange::GlobalApplyPolicyDefaultImportPolicy(default) => {
             instance.config.apply_policy.default_import_policy = default;
+            event_queue.insert(Event::ReapplyPolicy);
         }
         ConfigChange::GlobalApplyPolicyExportPolicy(op, policy) => match op {
             ConfigOp::Create => {
                 instance.config.apply_policy.export_policy.insert(policy);
+                event_queue.insert(Event::ReapplyExport(None, None));
             }
             ConfigOp::Delete => {
                 instance.config.apply_policy.export_policy.remove(&policy);
+                event_queue.insert(Event::ReapplyExport(None, None));
             }
         },
         ConfigChange::GlobalApplyPolicyDefaultExportPolicy(default) => {
             instance.config.apply_policy.default_export_policy = default;
+            event_queue.insert(Event::ReapplyExport(None, None));
         }
         ConfigChange::GlobalRejectAsSets(reject) => {
             instance.config.reject_as_sets = reject;
@@ -458,24 +466,30 @@ fn apply_afi_safi(instance: &mut Instance, afi_safi: AfiSafi, change: GlobalAfiS
                 GlobalAfiSafiEntryChange::ApplyPolicyImportPolicy(op, policy) => match op {
                     ConfigOp::Create => {
                         afi_safi_cfg.apply_policy.import_policy.insert(policy);
+                        event_queue.insert(Event::ReapplyPolicy);
                     }
                     ConfigOp::Delete => {
                         afi_safi_cfg.apply_policy.import_policy.remove(&policy);
+                        event_queue.insert(Event::ReapplyPolicy);
                     }
                 },
                 GlobalAfiSafiEntryChange::ApplyPolicyDefaultImportPolicy(default) => {
                     afi_safi_cfg.apply_policy.default_import_policy = default;
+                    event_queue.insert(Event::ReapplyPolicy);
                 }
                 GlobalAfiSafiEntryChange::ApplyPolicyExportPolicy(op, policy) => match op {
                     ConfigOp::Create => {
                         afi_safi_cfg.apply_policy.export_policy.insert(policy);
+                        event_queue.insert(Event::ReapplyExport(None, Some(afi_safi)));
                     }
                     ConfigOp::Delete => {
                         afi_safi_cfg.apply_policy.export_policy.remove(&policy);
+                        event_queue.insert(Event::ReapplyExport(None, Some(afi_safi)));
                     }
                 },
                 GlobalAfiSafiEntryChange::ApplyPolicyDefaultExportPolicy(default) => {
                     afi_safi_cfg.apply_policy.default_export_policy = default;
+                    event_queue.insert(Event::ReapplyExport(None, Some(afi_safi)));
                 }
                 GlobalAfiSafiEntryChange::Ipv4UnicastPrefixLimitMaxPrefixes(max) | GlobalAfiSafiEntryChange::Ipv6UnicastPrefixLimitMaxPrefixes(max) => {
                     afi_safi_cfg.prefix_limit.max_prefixes = max;
@@ -716,24 +730,30 @@ fn apply_neighbor(instance: &mut Instance, nbr_addr: IpAddr, change: NeighborCha
                 NeighborEntryChange::ApplyPolicyImportPolicy(op, policy) => match op {
                     ConfigOp::Create => {
                         nbr.config.apply_policy.import_policy.insert(policy);
+                        event_queue.insert(Event::ReapplyPolicy);
                     }
                     ConfigOp::Delete => {
                         nbr.config.apply_policy.import_policy.remove(&policy);
+                        event_queue.insert(Event::ReapplyPolicy);
                     }
                 },
                 NeighborEntryChange::ApplyPolicyDefaultImportPolicy(default) => {
                     nbr.config.apply_policy.default_import_policy = default;
+                    event_queue.insert(Event::ReapplyPolicy);
                 }
                 NeighborEntryChange::ApplyPolicyExportPolicy(op, policy) => match op {
                     ConfigOp::Create => {
                         nbr.config.apply_policy.export_policy.insert(policy);
+                        event_queue.insert(Event::ReapplyExport(Some(nbr.remote_addr), None));
                     }
                     ConfigOp::Delete => {
                         nbr.config.apply_policy.export_policy.remove(&policy);
+                        event_queue.insert(Event::ReapplyExport(Some(nbr.remote_addr), None));
                     }
                 },
                 NeighborEntryChange::ApplyPolicyDefaultExportPolicy(default) => {
                     nbr.config.apply_policy.default_export_policy = default;
+                    event_queue.insert(Event::ReapplyExport(Some(nbr.remote_addr), None));
                 }
                 NeighborEntryChange::PrefixLimitMaxPrefixes(max) => {
                     nbr.config.prefix_limit.max_prefixes = max;
@@ -780,24 +800,30 @@ fn apply_neighbor_afi_safi(nbr: &mut Neighbor, afi_safi: AfiSafi, change: Neighb
                 NeighborAfiSafiEntryChange::ApplyPolicyImportPolicy(op, policy) => match op {
                     ConfigOp::Create => {
                         afi_safi_cfg.apply_policy.import_policy.insert(policy);
+                        event_queue.insert(Event::ReapplyPolicy);
                     }
                     ConfigOp::Delete => {
                         afi_safi_cfg.apply_policy.import_policy.remove(&policy);
+                        event_queue.insert(Event::ReapplyPolicy);
                     }
                 },
                 NeighborAfiSafiEntryChange::ApplyPolicyDefaultImportPolicy(default) => {
                     afi_safi_cfg.apply_policy.default_import_policy = default;
+                    event_queue.insert(Event::ReapplyPolicy);
                 }
                 NeighborAfiSafiEntryChange::ApplyPolicyExportPolicy(op, policy) => match op {
                     ConfigOp::Create => {
                         afi_safi_cfg.apply_policy.export_policy.insert(policy);
+                        event_queue.insert(Event::ReapplyExport(Some(nbr.remote_addr), Some(afi_safi)));
                     }
                     ConfigOp::Delete => {
                         afi_safi_cfg.apply_policy.export_policy.remove(&policy);
+                        event_queue.insert(Event::ReapplyExport(Some(nbr.remote_addr), Some(afi_safi)));
                     }
                 },
                 NeighborAfiSafiEntryChange::ApplyPolicyDefaultExportPolicy(default) => {
                     afi_safi_cfg.apply_policy.default_export_policy = default;
+                    event_queue.insert(Event::ReapplyExport(Some(nbr.remote_addr), Some(afi_safi)));
                 }
                 NeighborAfiSafiEntryChange::Ipv4UnicastPrefixLimitMaxPrefixes(max) | NeighborAfiSafiEntryChange::Ipv6UnicastPrefixLimitMaxPrefixes(max) => {
                     afi_safi_cfg.prefix_limit.max_prefixes = max;
@@ -996,6 +1022,14 @@ fn process_event(instance: &mut Instance, event: Event) {
                 }
             }
         }
+        Event::ReapplyPolicy => {
+            if instance.shared.vrps.is_some() {
+                crate::events::revalidate(instance, None);
+            }
+        }
+        Event::ReapplyExport(peer, family) => {
+            crate::events::reapply_export(instance, peer, family, None);
+        }
         Event::UpdateTraceOptions => {
             for nbr in instance.neighbors.values_mut() {
                 let nbr_trace_opts = &nbr.config.trace_opts;
@@ -1076,6 +1110,7 @@ where
     A: crate::af::AddressFamily,
 {
     let table = A::table(&mut instance.state.rib.tables);
+    table.redistribution_inputs.retain(|_, (_, (origin, _))| origin != source);
     for (prefix, dest) in table.prefixes.iter_mut() {
         let Some(route) = &dest.redistribute else {
             continue;

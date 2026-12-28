@@ -1475,17 +1475,9 @@ impl Neighbor {
             .prefixes
             .iter()
             .filter_map(|(prefix, dest)| {
-                dest.local.as_ref().map(|route| {
-                    let route = BestRoute {
-                        origin: route.origin,
-                        route_type: route.route_type,
-                        client_cluster_id: route.client_cluster_id,
-                        attrs: route.attrs.clone(),
-                        last_modified: route.last_modified,
-                        igp_cost: None,
-                    };
-                    (prefix, route)
-                })
+                dest.local
+                    .as_ref()
+                    .map(|route| (prefix, BestRoute::from(route.as_ref())))
             })
             .filter(|(_, route)| self.distribute_filter(route))
             .collect::<Vec<_>>();
@@ -1500,6 +1492,7 @@ impl Neighbor {
                 .collect(),
             &mut instance.state.rib.attr_sets,
             instance.state.router_id,
+            instance.config.asn,
             instance.shared,
             &instance.state.policy_apply_tasks,
         );

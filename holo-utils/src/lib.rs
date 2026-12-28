@@ -29,6 +29,7 @@ pub mod num;
 pub mod option;
 pub mod policy;
 pub mod protocol;
+pub mod rpki;
 pub mod socket;
 pub mod southbound;
 pub mod spf_delay;

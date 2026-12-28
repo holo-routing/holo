@@ -19,7 +19,7 @@ ipnetwork.workspace = true
 itertools.workspace = true
 num-derive.workspace = true
 num-traits.workspace = true
-prefix-trie.workspace = true
+prefix-trie = { workspace = true, features = ["serde"] }
 rand.workspace = true
 redb.workspace = true
 regex.workspace = true

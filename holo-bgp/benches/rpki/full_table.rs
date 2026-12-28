@@ -158,6 +158,15 @@ async fn settle(
         crate::tasks::messages::input::PolicyResultMsg,
     >,
 ) {
+    // The test transport has no event loop. Keep the workers alive until
+    // all continuations of the input walk have submitted their jobs.
+    while {
+        let tables = &instance.state.as_ref().unwrap().rib.tables;
+        tables.ipv4_unicast.revalidation.is_some()
+            || tables.ipv6_unicast.revalidation.is_some()
+    } {
+        decide(instance);
+    }
     instance.state.as_mut().unwrap().policy_apply_tasks.tx =
         crossbeam_channel::unbounded().0;
     // The test transport disables the normal 100 ms decision timer. Drive
@@ -214,7 +223,16 @@ fn decide(instance: &mut Instance) {
     for nht in tables.ipv6_unicast.nht.values_mut() {
         nht.metric = Some(0);
     }
-    instance.process_protocol_msg(ProtocolInputMsg::TriggerDecisionProcess(()));
+    loop {
+        instance
+            .process_protocol_msg(ProtocolInputMsg::TriggerDecisionProcess(()));
+        let tables = &instance.state.as_ref().unwrap().rib.tables;
+        if tables.ipv4_unicast.queued_prefixes.is_empty()
+            && tables.ipv6_unicast.queued_prefixes.is_empty()
+        {
+            break;
+        }
+    }
 }
 
 fn router() -> (Instance, ProtocolInputChannelsRx) {

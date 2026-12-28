@@ -32,11 +32,14 @@ use crate::packet::message::{
 };
 use crate::policy::{POLICY_APPLY_BATCH_SIZE_MAX, RoutePolicyInfo};
 use crate::rib::{
-    AttrSetsCxt, BestRoute, Redistribute, Rib, Route, RouteOrigin,
-    RoutingTable, SelectionState,
+    AttrSetsCxt, BestRoute, Redistribute, Revalidation, Rib, Route,
+    RouteOrigin, RoutingTable, SelectionState,
 };
 use crate::tasks::messages::output::PolicyApplyMsg;
 use crate::{network, rib};
+
+#[cfg(all(test, feature = "testing"))]
+mod policy_walk_tests;
 
 // ===== TCP connection request =====
 
@@ -902,6 +905,8 @@ where
     Ok(())
 }
 
+const POLICY_WALK_BATCH: usize = 8192;
+
 /// Reapply policy locally, including paths previously rejected by ROV.
 pub(crate) fn revalidate(
     instance: &mut crate::instance::Instance,
@@ -921,34 +926,100 @@ fn revalidate_af<A: AddressFamily>(
     changed: Option<&[IpNetwork]>,
 ) {
     let table = A::table(&mut instance.state.rib.tables);
-    let affected: BTreeSet<_> = match changed {
-        Some(changed) => changed
-            .iter()
-            .copied()
-            .filter_map(A::IpNetwork::get)
+    // Small RTR deltas stay selective. Never materialize an unbounded
+    // covering subtree (a single /0 can cover the entire table).
+    if let Some(changes) = changed.filter(|v| v.len() <= POLICY_WALK_BATCH) {
+        let covers = changes.iter().copied().filter_map(A::IpNetwork::get);
+        let affected: Vec<_> = covers
+            .clone()
             .flat_map(|cover| table.prefixes.children(&cover).map(|(p, _)| p))
-            .collect(),
-        None => table.prefixes.keys().collect(),
-    };
-    let mut groups = BTreeMap::new();
-    let redistributed: BTreeMap<_, _> = match changed {
-        Some(changed) => changed
-            .iter()
-            .copied()
-            .filter_map(A::IpNetwork::get)
+            .take(POLICY_WALK_BATCH + 1)
+            .collect();
+        let redistributed: Vec<_> = covers
             .flat_map(|cover| table.redistribution_inputs.children(&cover))
+            .take(POLICY_WALK_BATCH + 1)
             .map(|(p, (_, input))| (p, input.clone()))
-            .collect(),
-        None => table
-            .redistribution_inputs
-            .iter()
-            .map(|(p, (_, input))| (p, input.clone()))
-            .collect(),
-    };
+            .collect();
+        if affected.len() <= POLICY_WALK_BATCH
+            && redistributed.len() <= POLICY_WALK_BATCH
+        {
+            revalidate_batch::<A>(
+                instance,
+                neighbors,
+                affected.into_iter().collect::<BTreeSet<_>>(),
+                true,
+            );
+            for (prefix, input) in
+                redistributed.into_iter().collect::<BTreeMap<_, _>>()
+            {
+                crate::ibus::rx::redistribute::<A>(instance, prefix, input);
+            }
+            return;
+        }
+    }
+    table.revalidation = Some(Revalidation::Routes(None));
+    resume_revalidation::<A>(instance, neighbors);
+}
+
+fn resume_revalidation<A: AddressFamily>(
+    instance: &mut InstanceUpView<'_>,
+    neighbors: &Neighbors,
+) {
+    let table = A::table(&mut instance.state.rib.tables);
+    match table.revalidation.take() {
+        None => (),
+        Some(Revalidation::Routes(cursor)) => {
+            let mut iter = match cursor {
+                Some(key) => table.prefixes.iter_from(&key, false),
+                None => table.prefixes.iter(),
+            };
+            let batch: Vec<_> = iter
+                .by_ref()
+                .take(POLICY_WALK_BATCH)
+                .map(|(p, _)| p)
+                .collect();
+            if iter.next().is_some() {
+                table.revalidation =
+                    Some(Revalidation::Routes(batch.last().copied()));
+            } else if !table.redistribution_inputs.is_empty() {
+                table.revalidation = Some(Revalidation::Redistribution(None));
+            }
+            revalidate_batch::<A>(instance, neighbors, batch, false);
+        }
+        Some(Revalidation::Redistribution(cursor)) => {
+            let mut iter = match cursor {
+                Some(key) => table.redistribution_inputs.iter_from(&key, false),
+                None => table.redistribution_inputs.iter(),
+            };
+            let batch: Vec<_> = iter
+                .by_ref()
+                .take(POLICY_WALK_BATCH)
+                .map(|(p, (_, input))| (p, input.clone()))
+                .collect();
+            if iter.next().is_some() {
+                table.revalidation = Some(Revalidation::Redistribution(
+                    batch.last().map(|(p, _)| *p),
+                ));
+            }
+            for (prefix, input) in batch {
+                crate::ibus::rx::redistribute::<A>(instance, prefix, input);
+            }
+        }
+    }
+}
+
+fn revalidate_batch<A: AddressFamily>(
+    instance: &mut InstanceUpView<'_>,
+    neighbors: &Neighbors,
+    affected: impl IntoIterator<Item = A::IpNetwork>,
+    check_validation: bool,
+) {
+    let table = A::table(&mut instance.state.rib.tables);
+    let mut groups = BTreeMap::new();
     for prefix in affected {
         let dest = table.prefixes.get(&prefix).unwrap();
         for adj in dest.adj_rib.values().filter_map(|adj| adj.adj_in()) {
-            if changed.is_some()
+            if check_validation
                 && adj.pre.validation
                     == instance.shared.vrps.as_ref().map(|table| {
                         table.validate(prefix.into(), adj.pre.received_origin)
@@ -995,9 +1066,6 @@ fn revalidate_af<A: AddressFamily>(
             );
         }
     }
-    for (prefix, input) in redistributed {
-        crate::ibus::rx::redistribute::<A>(instance, prefix, input);
-    }
 }
 
 // ===== BGP decision process =====
@@ -1006,12 +1074,25 @@ pub(crate) fn decision_process(
     instance: &mut InstanceUpView<'_>,
     neighbors: &mut Neighbors,
 ) -> Result<(), Error> {
+    // A continuation is a new protocol event, so peer input and timers
+    // can run between batches even on a single-threaded instance.
+    resume_revalidation::<Ipv4Unicast>(instance, neighbors);
+    resume_revalidation::<Ipv6Unicast>(instance, neighbors);
     // Run the decision process for all address families.
     decision_process_af::<Ipv4Unicast>(instance, neighbors)?;
     decision_process_af::<Ipv6Unicast>(instance, neighbors)?;
 
     // Release interned attribute sets no longer referenced by any route.
-    instance.state.rib.attr_sets.sweep();
+    let tables = &instance.state.rib.tables;
+    if tables.ipv4_unicast.revalidation.is_some()
+        || tables.ipv6_unicast.revalidation.is_some()
+        || !tables.ipv4_unicast.queued_prefixes.is_empty()
+        || !tables.ipv6_unicast.queued_prefixes.is_empty()
+    {
+        instance.tx.protocol_input.trigger_decision_process();
+    } else {
+        instance.state.rib.attr_sets.sweep();
+    }
 
     Ok(())
 }
@@ -1043,9 +1124,10 @@ where
     //
     // Process each queued destination in the RIB.
     let table = A::table(&mut instance.state.rib.tables);
-    let queued_prefixes = std::mem::take(&mut table.queued_prefixes);
-    let reexport = std::mem::take(&mut table.reexport);
-    let updated_nexthops = std::mem::take(&mut table.updated_nexthops);
+    let queued_prefixes: Vec<_> =
+        std::iter::from_fn(|| table.queued_prefixes.pop_first())
+            .take(POLICY_WALK_BATCH)
+            .collect();
     let mut reach = vec![];
     let mut unreach = vec![];
     for prefix in queued_prefixes.iter().copied() {
@@ -1053,6 +1135,7 @@ where
             continue;
         };
 
+        let reexport = table.reexport.remove(&prefix);
         // Perform best-path selection for the destination.
         let best_route = rib::best_path::<A>(
             dest,
@@ -1069,7 +1152,7 @@ where
             prefix,
             dest,
             best_route.clone(),
-            &updated_nexthops,
+            &table.updated_nexthops,
             neighbors,
             selection_cfg,
             mpath_cfg,
@@ -1099,7 +1182,7 @@ where
         }
 
         // Skip route dissemination if the Loc-RIB entry hasn't changed.
-        if !changed && !reexport.contains(&prefix) {
+        if !changed && !reexport {
             continue;
         }
 
@@ -1108,6 +1191,11 @@ where
             Some(best_route) => reach.push((prefix, best_route)),
             None => unreach.push(prefix),
         }
+    }
+
+    // Preserve nexthop changes for destinations deferred to later batches.
+    if table.queued_prefixes.is_empty() {
+        table.updated_nexthops.clear();
     }
 
     // Phase 3: Route Dissemination.

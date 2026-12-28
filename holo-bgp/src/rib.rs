@@ -49,6 +49,12 @@ pub struct RoutingTables {
 }
 
 #[derive(Debug)]
+pub(crate) enum Revalidation<P> {
+    Routes(Option<P>),
+    Redistribution(Option<P>),
+}
+
+#[derive(Debug)]
 pub struct RoutingTable<A: AddressFamily> {
     pub prefixes: PrefixMap<A::IpNetwork, Destination>,
     // Retain original redistribution inputs, including rejected candidates.
@@ -56,6 +62,7 @@ pub struct RoutingTable<A: AddressFamily> {
         A::IpNetwork,
         (u64, (RedistributionSource, crate::policy::RoutePolicyInfo)),
     >,
+    pub(crate) revalidation: Option<Revalidation<A::IpNetwork>>,
     // A VRP change may affect export even when best-path selection is unchanged.
     pub reexport: BTreeSet<A::IpNetwork>,
     pub queued_prefixes: BTreeSet<A::IpNetwork>,
@@ -296,6 +303,7 @@ where
         RoutingTable {
             prefixes: Default::default(),
             redistribution_inputs: Default::default(),
+            revalidation: None,
             reexport: Default::default(),
             queued_prefixes: Default::default(),
             updated_nexthops: Default::default(),
